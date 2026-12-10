@@ -1,69 +1,72 @@
 #include "ina3221.h"
 #include <string.h>
 
-#define INA3221_REG_CONFIG       0x00U
-#define INA3221_REG_SHUNT_CH1    0x01U
-#define INA3221_REG_BUS_CH1      0x02U
-#define INA3221_CONFIG_DEFAULT   0x7127U
-#define INA3221_SHUNT_MILLIOHM   10
-
+#define REG_CONFIG 0x00U
+#define REG_SHUNT 0x01U
+#define REG_BUS 0x02U
+/* All 3 channels, continuous shunt and bus, baseline conversion settings. */
+#define CONFIG_DEFAULT 0x7127U
+#define TIMEOUT_MS 2U
+static const uint16_t s_shunt_milliohm[3]={10U,10U,10U}; /* R14/R17/R20 */
 static I2C_HandleTypeDef *s_i2c;
 static uint16_t s_address;
 static uint8_t s_ready;
 
-static HAL_StatusTypeDef Ina_Write16(uint8_t reg, uint16_t value)
+static uint8_t BusIdle(void)
 {
-    uint8_t data[2];
-    data[0] = (uint8_t)(value >> 8U);
-    data[1] = (uint8_t)value;
-    return HAL_I2C_Mem_Write(s_i2c, s_address, reg, I2C_MEMADD_SIZE_8BIT, data, 2U, 50U);
+    return s_i2c && HAL_I2C_GetState(s_i2c)==HAL_I2C_STATE_READY &&
+           !__HAL_I2C_GET_FLAG(s_i2c,I2C_FLAG_BUSY);
 }
-
-static HAL_StatusTypeDef Ina_Read16(uint8_t reg, int16_t *value)
+static HAL_StatusTypeDef Read16(uint8_t reg,uint16_t *value)
 {
     uint8_t data[2];
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(s_i2c, s_address, reg,
-                                                I2C_MEMADD_SIZE_8BIT, data, 2U, 50U);
-    if (status == HAL_OK) *value = (int16_t)(((uint16_t)data[0] << 8U) | data[1]);
+    HAL_StatusTypeDef status;
+    if (!BusIdle()) return HAL_BUSY;
+    status=HAL_I2C_Mem_Read(s_i2c,s_address,reg,I2C_MEMADD_SIZE_8BIT,data,2U,TIMEOUT_MS);
+    if (status==HAL_OK) *value=(uint16_t)(((uint16_t)data[0]<<8)|data[1]);
     return status;
 }
-
-HAL_StatusTypeDef Ina3221_Init(I2C_HandleTypeDef *hi2c, uint8_t address_7bit)
+HAL_StatusTypeDef Ina3221_Init(I2C_HandleTypeDef *hi2c,uint8_t address_7bit)
 {
-    s_i2c = hi2c;
-    s_address = (uint16_t)address_7bit << 1U;
-    s_ready = 0U;
-    if (HAL_I2C_IsDeviceReady(s_i2c, s_address, 2U, 50U) != HAL_OK) return HAL_ERROR;
-    if (Ina_Write16(INA3221_REG_CONFIG, INA3221_CONFIG_DEFAULT) != HAL_OK) return HAL_ERROR;
-    s_ready = 1U;
+    uint8_t data[2]={(uint8_t)(CONFIG_DEFAULT>>8),(uint8_t)CONFIG_DEFAULT};
+    s_i2c=hi2c; s_address=(uint16_t)address_7bit<<1; s_ready=0;
+    if (address_7bit>0x7FU || !BusIdle()) return HAL_ERROR;
+    if (HAL_I2C_Mem_Write(s_i2c,s_address,REG_CONFIG,I2C_MEMADD_SIZE_8BIT,data,2U,TIMEOUT_MS)!=HAL_OK)
+        return HAL_ERROR;
+    s_ready=1;
     return HAL_OK;
 }
 
+static int32_t SignedCode(uint16_t raw)
+{
+    int32_t code=(int32_t)(raw>>3);
+    return code>=4096?code-8192:code;
+}
+HAL_StatusTypeDef Ina3221_ReadChannel(uint8_t channel,Ina3221Sample_t *sample)
+{
+    uint16_t shunt,bus;
+    int32_t sc,bc;
+    if (!sample || channel>=3U || !s_ready) return HAL_ERROR;
+    if (Read16((uint8_t)(REG_SHUNT+channel*2U),&shunt)!=HAL_OK ||
+        Read16((uint8_t)(REG_BUS+channel*2U),&bus)!=HAL_OK) {
+        s_ready=0;
+        return HAL_ERROR;
+    }
+    sc=SignedCode(shunt); bc=SignedCode(bus);
+    /* Saturated shunt code or bus outside the specified 0..26 V range. */
+    if (sc<=-4096 || sc>=4095 || bc<0 || bc>3250) return HAL_ERROR;
+    sample->shunt_uv[channel]=sc*40;
+    sample->bus_mv[channel]=bc*8;
+    sample->current_ma[channel]=sample->shunt_uv[channel]/s_shunt_milliohm[channel];
+    return HAL_OK;
+}
 HAL_StatusTypeDef Ina3221_Read(Ina3221Sample_t *sample)
 {
-    uint8_t channel;
-    int16_t raw_shunt;
-    int16_t raw_bus;
-    if ((sample == 0) || (s_ready == 0U)) return HAL_ERROR;
-    (void)memset(sample, 0, sizeof(*sample));
-    for (channel = 0U; channel < 3U; ++channel)
-    {
-        uint8_t shunt_reg = (uint8_t)(INA3221_REG_SHUNT_CH1 + (channel * 2U));
-        uint8_t bus_reg = (uint8_t)(INA3221_REG_BUS_CH1 + (channel * 2U));
-        if ((Ina_Read16(shunt_reg, &raw_shunt) != HAL_OK) ||
-            (Ina_Read16(bus_reg, &raw_bus) != HAL_OK))
-        {
-            s_ready = 0U;
-            return HAL_ERROR;
-        }
-        sample->shunt_uv[channel] = ((int32_t)raw_shunt >> 3) * 40;
-        sample->bus_mv[channel] = ((int32_t)raw_bus >> 3) * 8;
-        sample->current_ma[channel] = sample->shunt_uv[channel] / INA3221_SHUNT_MILLIOHM;
-    }
+    unsigned i;
+    if (!sample) return HAL_ERROR;
+    memset(sample,0,sizeof(*sample));
+    for (i=0;i<3;++i)
+        if (Ina3221_ReadChannel((uint8_t)i,sample)!=HAL_OK) return HAL_ERROR;
     return HAL_OK;
 }
-
-uint8_t Ina3221_IsReady(void)
-{
-    return s_ready;
-}
+uint8_t Ina3221_IsReady(void) { return s_ready; }
