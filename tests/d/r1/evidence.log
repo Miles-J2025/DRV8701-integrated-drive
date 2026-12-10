@@ -1,0 +1,106 @@
+R1 = 8dcbdbbdbb6ce5f2b6204fa3444d3f51c93f0414
+Actual execution: isolated Linux, cc (Debian 14.2.0-19) 14.2.0.
+Production C sources and 15 production headers copied byte-identically from GitHub connector, git hash-object verified against frozen blobs. Source hashes:
+Rocker.c 7a41443bcdd2793e09acdfa557edab4cde8c7f68
+Menu.c 9cc616c5f43dfb0d6374ef923daabeae293a5253
+vehicle_control.c 7c95118a24c96b34ed8f152eab5f688d80d1972c
+parameters.c 3eafe104ef8fa97cd4788a4e4298187cf9cb5fbe
+Dashboard.h 499bd406a826b03a678ddd28fb0143541519be2b
+Menu.h 48dc0e359594a92376536723cd7eba7e72f21c1c
+Rocker.h 7346920f80bd57e94cdaa650d51aac6e24d6fe03
+car_telemetry.h (handset) 94ad3878eb518b8f15a91d0c9ccc8c0b58d000b3
+vehicle_v17_contract.h 2652b427d1fe6fef5e274ee85e557f8b106cd179
+app_config.h 4c08230db1c70b05f0c9c60e5cb4bbcb179b03e5
+vehicle_control.h 7984ab66dcbd978b2e75a8f256393b5e733f4046
+bsp_motor.h d89f52ddf4dd1f75e5708c70c62bc3c9a66f8721
+bsp_input.h 40d9745c1e3b240a8abdc25b0b69e576a5378ed5
+bsp_fault.h f72525510d33658dcc44b6ee6c02acfb48d9e784
+fault_manager.h ed3aeb91c9a2205ae30c2529a9418254830b9d71
+communication.h 3275ca32c29b084978ab8ddf4fb7afac2ae9ac9a
+parameters.h 67fca051888e0e6cf6057da71ae444d326292fe9
+bsp_encoder.h 7b553cead5f558d5bc5be4af50acb66b6878cbf1
+power_monitor.h 235dfcc181e5a596cc9c60eb31f52f6af513dc0f
+
+First handset-only run (actual Rocker.c + Menu.c, not car):
+cal_fail sends=12 neutral=12 nonneutral=0 first=0000d001 last=00000000
+exit=1
+dma_fail sends=12 neutral=12 nonneutral=0 first=0000d001 last=00000000
+exit=1
+not_ready sends=12 neutral=12 nonneutral=0 first=0000d001 last=00000000
+exit=1
+recover sends=12 neutral=10 nonneutral=2 first=0000d001 last=00050000
+exit=1
+valid sends=12 neutral=0 nonneutral=12 first=0005d001 last=00050000
+exit=0
+
+Joint run: cc -std=c99 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -DAPP_V17_ENABLE_CAL_PULSE=1 -Istub -Ireal real/Rocker.c real/Menu.c real/vehicle_control.c real/parameters.c joint.c -o joint
+cal_fail sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+exit=1
+dma_fail sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+exit=1
+not_ready sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+exit=1
+recover sends=12 neutral=10 nonneutral=2 mode=3 permit=1 target=300,300 pwm_stub=50,50
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+exit=1
+valid sends=12 neutral=0 nonneutral=12 mode=2 permit=0 target=0,0 pwm_stub=0,0
+exit=0
+PASS S01 S03 S05(held bit only) S11 S12 S28(reject) S31(API)
+exit=0
+PASS S06 raw fault injection after M1 write; IRQ/physical timing not modeled
+exit=0
+PASS S07 timeout/reconnect
+exit=0
+PASS S24 one failed halfword write + parameter reinit; not electrical power cut
+exit=0
+PASS calibration A+B crossed encoders, stale context, skip save retains RAM; terminal=21
+exit=0
+
+Production build after adding #if guard around unused wheel() helper:
+cc -std=c99 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -DAPP_V17_ENABLE_CAL_PULSE=0 -Istub -Ireal real/Rocker.c real/Menu.c real/vehicle_control.c real/parameters.c joint.c -o joint-prod
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+cal_fail sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+exit=1
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+dma_fail sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+exit=1
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+not_ready sends=12 neutral=12 nonneutral=0 mode=3 permit=1 target=0,0 pwm_stub=0,0
+exit=1
+FAIL line 83: s.permit==V17_NONE&&pwm[0]==0&&pwm[1]==0
+recover sends=12 neutral=10 nonneutral=2 mode=3 permit=1 target=300,300 pwm_stub=50,50
+exit=1
+valid sends=12 neutral=0 nonneutral=12 mode=2 permit=0 target=0,0 pwm_stub=0,0
+exit=0
+PASS S01 S03 S05(held bit only) S11 S12 S28(reject) S31(API)
+exit=0
+PASS S06 raw fault injection after M1 write; IRQ/physical timing not modeled
+exit=0
+PASS S07 timeout/reconnect
+exit=0
+PASS S24 one failed halfword write + parameter reinit; not electrical power cut
+exit=0
+PASS production calibration pulse disabled
+exit=0
+
+No UBSan diagnostics in these runs. No physical hardware or actual ARM AXF.
+Static scanner (JS equivalent subset, 10 frozen files): 0 findings for legacy UART motion, UI mutation, UI consuming encoder delta, direct PWM calls outside whitelist. Paths:
+App/Src/app.c
+App/Src/panel.c
+App/Src/ui.c
+Devices/Src/ssd1306.c
+Services/Src/communication.c
+Services/Src/vehicle_control.c
+Services/Src/motor_control.c
+Services/Src/parameters.c
+BSP/Src/bsp_motor.c
+Services/Src/fault_manager.c
+
+Checkout command attempt:
+git ls-remote https://github.com/Miles-J2025/DRV8701-integrated-drive.git HEAD
+fatal: unable to access 'https://github.com/Miles-J2025/DRV8701-integrated-drive.git/': Could not resolve host: github.com
+exit=128
+Full A/B/C/D checkout wrappers unavailable in this environment; original group claims not substituted for independent execution. The new repository-path runner is derived from successful flat-source builds, not itself executed in a full checkout.
