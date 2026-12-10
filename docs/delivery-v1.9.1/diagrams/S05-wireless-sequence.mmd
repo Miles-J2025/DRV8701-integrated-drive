@@ -1,0 +1,17 @@
+sequenceDiagram
+ participant H as 手持
+ participant C as 车端
+ Note over H,C: 无 ARM 握手；正常驱动不依赖下行
+ H->>C: 真实中位 DRIVE (boot,seq)
+ C->>C: 接受中位 / 保持零
+ C-->>H: STATE
+ H->>C: 更新的 DRIVE T/S
+ C->>C: 混控 / 输出 / 刷新控制期限
+ C-->>H: WHEELS
+ H->>C: 后续 DRIVE
+ Note over H,C: 下行丢失时，控制仍继续
+ H->>C: 后续 DRIVE
+ C-->>H: POWER
+ Note over C: 有效上行中断500ms则归零
+ H->>C: 恢复后新的中位 DRIVE
+ H->>C: 更新的 DRIVE

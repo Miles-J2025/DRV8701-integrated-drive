@@ -1,0 +1,16 @@
+flowchart LR
+ VIN["VIN 外部直流"] --> SW1["SW1 输入选择"]
+ PD["USB-C / CH224A"] --> SW1
+ SW1 --> SW2["SW2 总电源"]
+ SW2 --> R17["R17 / INA CH2"]
+ R17 --> VHV["VHV"]
+ VHV --> R20["R20 / INA CH3"]
+ R20 --> VMT["VMT 两路 H 桥及驱动供电"]
+ VHV --> B5["RT7272B 5V Buck"]
+ B5 --> PRE5["+5V_IN"]
+ PRE5 --> R14["R14 / INA CH1"]
+ R14 --> V5["+5V 编码器及外设"]
+ PRE5 --> LDO["TLV75533"]
+ LDO --> S["3V3_SENSOR / INA3221"]
+ VHV --> B3["RT7272B 3.3V Buck"]
+ B3 --> MCU["数字 3V3 / F103 等"]
