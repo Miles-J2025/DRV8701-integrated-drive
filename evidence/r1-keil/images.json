@@ -1,0 +1,92 @@
+{
+  "car": {
+    "files": {
+      "map": {
+        "path": "车载电驱_v1.6.0_Keil5/Objects/DRV8701_F103.map",
+        "bytes": 360971,
+        "sha256": "c99c25139377ef55767a8e1cdda8945451f117efe1810044e45ca84b8dfd8c85"
+      },
+      "axf": {
+        "path": "车载电驱_v1.6.0_Keil5/Objects/DRV8701_F103.axf",
+        "bytes": 832372,
+        "sha256": "8eab6015bb330ddcddbe66148ed314011710d9d1703c1d67029a61e4be11a950"
+      },
+      "hex": {
+        "path": "车载电驱_v1.6.0_Keil5/Objects/DRV8701_F103.hex",
+        "bytes": 102823,
+        "sha256": "63a73bdf64a1de2c91c688169ab28e1ed3f44aec49c54afc1dc51721359d0229"
+      }
+    },
+    "sections": {
+      "ER_IROM1": {
+        "start": "0x08000000",
+        "end_exclusive": "0x08008E94",
+        "bytes": 36500
+      },
+      "RW_IRAM1": {
+        "start": "0x20000144",
+        "end_exclusive": "0x20001278",
+        "bytes": 4404
+      }
+    },
+    "load_segments": [
+      {
+        "start": "0x08000000",
+        "end_exclusive": "0x08008EBC",
+        "bytes": 36540
+      }
+    ],
+    "hex": {
+      "start": "0x08000000",
+      "end_exclusive": "0x08008EBC",
+      "bytes": 36540,
+      "payload_bytes": 36540,
+      "matches_axf_load_bytes": true
+    }
+  },
+  "handheld": {
+    "files": {
+      "map": {
+        "path": "Handheld_F103/工程/build/Handheld_F103.map",
+        "bytes": 257351,
+        "sha256": "69dde7c5d6eba75876803a0ba4d485bee6e044f10cd4d610b5b1ca2b47984576"
+      },
+      "axf": {
+        "path": "Handheld_F103/工程/build/Handheld_F103.axf",
+        "bytes": 653116,
+        "sha256": "5c10bb8f06c7f15b982dbb61a37d42936c24e8f1a9b57dcea54c24f53587cc6a"
+      },
+      "hex": {
+        "path": "Handheld_F103/工程/build/Handheld_F103.hex",
+        "bytes": 58183,
+        "sha256": "b54cbff6280abeefa4aef5e3a2f11f039463413c2350a1b4d4f5c92d4f28424a"
+      }
+    },
+    "sections": {
+      "ER_IROM1": {
+        "start": "0x08000000",
+        "end_exclusive": "0x08005078",
+        "bytes": 20600
+      },
+      "RW_IRAM1": {
+        "start": "0x20000044",
+        "end_exclusive": "0x20000BE8",
+        "bytes": 2980
+      }
+    },
+    "load_segments": [
+      {
+        "start": "0x08000000",
+        "end_exclusive": "0x080050BC",
+        "bytes": 20668
+      }
+    ],
+    "hex": {
+      "start": "0x08000000",
+      "end_exclusive": "0x080050BC",
+      "bytes": 20668,
+      "payload_bytes": 20668,
+      "matches_axf_load_bytes": true
+    }
+  }
+}

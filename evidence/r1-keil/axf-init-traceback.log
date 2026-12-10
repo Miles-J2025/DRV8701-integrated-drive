@@ -1,0 +1,14 @@
+unmapped read: address=0x00000008 size=4 PC=0x08001CC8 LR=0x08000691
+Traceback (most recent call last):
+  File "C:\Users\22146\.codex\worktrees\drv8701-r1-keil\DRV8701-integrated-drive\evidence\r1-keil\trace-axf-init.py", line 25, in <module>
+    fixture(Path(sys.argv[1]), 4)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "tests/d/axf.py", line 61, in __init__
+    self.call('App_Init')
+    ~~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\22146\.codex\worktrees\drv8701-r1-keil\DRV8701-integrated-drive\车载电驱_v1.6.0_Keil5\tools\test_panel.py", line 75, in call
+    self.uc.emu_start(self.symbol[name]|1,RETURN,count=400000)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\22146\.codex\worktrees\drv8701-r1-keil\regression-venv\Lib\site-packages\unicorn\unicorn_py3\unicorn.py", line 766, in emu_start
+    raise UcError(status)
+unicorn.unicorn_py3.unicorn.UcError: Invalid memory read (UC_ERR_READ_UNMAPPED)

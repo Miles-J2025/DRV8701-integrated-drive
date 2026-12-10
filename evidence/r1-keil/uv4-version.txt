@@ -1,0 +1,22 @@
+
+OriginalFilename  : UV4.exe
+FileDescription   : µVision IDE
+ProductName       : µVision
+Comments          : 
+CompanyName       : ARM Limited
+FileName          : D:\keil\keil5\UV4\UV4.exe
+FileVersion       : 5.42.0.0
+ProductVersion    : 5.42.0.0
+IsDebug           : False
+IsPatched         : False
+IsPreRelease      : False
+IsPrivateBuild    : False
+IsSpecialBuild    : False
+Language          : 英语(美国)
+LegalCopyright    : Copyright (C) 2025 ARM Ltd and ARM Germany GmbH. All rights reserved.
+LegalTrademarks   : 
+PrivateBuild      : 
+SpecialBuild      : 
+FileVersionRaw    : 5.42.0.0
+ProductVersionRaw : 5.42.0.0
+

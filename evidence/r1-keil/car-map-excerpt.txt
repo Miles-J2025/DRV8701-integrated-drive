@@ -1,0 +1,9 @@
+    BuildAttributes$$THM_ISAv4$P$D$K$B$S$PE$A:L22UL41UL21$X:L11$S22US41US21$IEEE1$IW$USESV6$~STKCKD$USESV7$ENUMINT$~SHL$OSPACE$ROPI$EBA8$MICROLIB$REQ8$PRES8$EABIv2 0x00000000   Number         0  anon$$obj.o ABSOLUTE
+  Image Entry point : 0x080000ed
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x00008fd8, Max: 0x0000f800, ABSOLUTE, COMPRESSED[0x00008ebc])
+    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x00008e94, Max: 0x0000f800, ABSOLUTE)
+    Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x08008e94, Size: 0x00001278, Max: 0x00005000, ABSOLUTE, COMPRESSED[0x00000028])
+    Total RO  Size (Code + RO Data)                36500 (  35.64kB)
+    Total RW  Size (RW Data + ZI Data)              4728 (   4.62kB)
+    Total ROM Size (Code + RO Data + RW Data)      36540 (  35.68kB)
+    HAL_GPIO_ReadPin                         0x08001cc9   Thumb Code    10  stm32f1xx_hal_gpio.o(i.HAL_GPIO_ReadPin)

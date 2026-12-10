@@ -1,0 +1,7 @@
+{
+  "target": "DRV8701_F103",
+  "command": "D:\\keil\\keil5\\UV4\\UV4.exe -r \"C:\\Users\\22146\\.codex\\worktrees\\drv8701-r1-keil\\DRV8701-integrated-drive\\车载电驱_v1.6.0_Keil5\\DRV8701_F103.uvprojx\" -t \"DRV8701_F103\" -o \"C:\\Users\\22146\\.codex\\worktrees\\drv8701-r1-keil\\DRV8701-integrated-drive\\evidence\\r1-keil\\car-rebuild.log\"",
+  "started": "2026-12-10T11:45:51.6102776+08:00",
+  "ended": "2026-12-10T11:46:05.5719968+08:00",
+  "exit_code": 1
+}
