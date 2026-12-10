@@ -1,5 +1,8 @@
 #include "bsp_input.h"
 #include "board.h"
+#include "vehicle_v17_contract.h"
+#include "vehicle_control.h"
+static volatile uint8_t s_unlock_phase, s_unlock_ready;
 
 typedef struct {
     GPIO_TypeDef *port;
@@ -38,7 +41,9 @@ static void Input_Emit(InputEventType_t type, uint8_t key, int8_t step)
     if (next == s_tail) {
         /* Never replay a truncated sequence of motor buttons after a stall. */
         s_overflow = 1U;
+        s_unlock_phase = s_unlock_ready = 0U;
         s_ignore_keys = 1U;
+        VehicleControl_InputOverflowFromISR();
         return;
     }
     s_events[s_head].type = type;
@@ -86,9 +91,17 @@ static void Input_Buttons(uint8_t held, uint8_t raw, uint32_t tick)
 {
     uint8_t previous = s_held;
     s_held = held;
+    if (held & BSP_INPUT_KEY4) {
+        if (!(previous & BSP_INPUT_KEY4)) V17_StopFromISR(V17_STOP_KEY);
+        s_unlock_phase = s_unlock_ready = 0U;
+    }
+    if (held && held != BSP_INPUT_EC_KEY) s_unlock_phase = s_unlock_ready = 0U;
     if (held == 0U) {
-        if (previous && !s_ignore_keys && !s_hold_sent && !s_press_turned)
+        s_unlock_ready = 0U;
+        if (previous && !s_ignore_keys && !s_hold_sent && !s_press_turned) {
+            if (previous == BSP_INPUT_EC_KEY) s_unlock_phase = 1U;
             Input_Emit(INPUT_CLICK,previous,0);
+        }
         s_ignore_keys = s_hold_sent = 0U;
         if (!(raw & BSP_INPUT_EC_KEY)) s_press_turned = 0U;
         return;
@@ -103,6 +116,9 @@ static void Input_Buttons(uint8_t held, uint8_t raw, uint32_t tick)
         Input_Emit(INPUT_DOWN,held,0);
     } else if (!s_hold_sent && raw == held && tick-s_press_tick >= APP_INPUT_LONG_PRESS_MS) {
         s_hold_sent = 1U;
+        if (held == BSP_INPUT_EC_KEY && s_unlock_phase && !s_press_turned && !s_overflow) {
+            s_unlock_ready = 1U; s_unlock_phase = 0U;
+        }
         Input_Emit(INPUT_HOLD,held,0);
     }
 }
@@ -142,7 +158,7 @@ static void Input_Knob(uint8_t down)
     }
     s_edges += step;
     if (s_edges == APP_EC11_EDGES_PER_DETENT || s_edges == -APP_EC11_EDGES_PER_DETENT) {
-        if (down) s_press_turned = 1U;
+        if (down) { s_press_turned = 1U; s_unlock_phase = s_unlock_ready = 0U; }
         else if (!s_held) Input_Emit(INPUT_TURN,0,(int8_t)(step * APP_EC11_DIRECTION));
         s_edges = 0;
     }
@@ -180,4 +196,25 @@ uint8_t BspInput_Pop(InputEvent_t *event)
     }
     __set_PRIMASK(irq);
     return found;
+}
+
+/* Context transitions discard old events and require release of held keys. */
+void BspInput_InvalidateConfirmations(void)
+{
+    uint32_t p=__get_PRIMASK();
+    __disable_irq();
+    s_tail=s_head;
+    s_ignore_keys=s_held!=0U;
+    s_unlock_phase=s_unlock_ready=0U;
+    __set_PRIMASK(p);
+}
+uint8_t BspInput_TakeUnlockGesture(void)
+{
+    uint32_t p=__get_PRIMASK();
+    uint8_t ok;
+    __disable_irq();
+    ok=s_unlock_ready && s_held==BSP_INPUT_EC_KEY && !s_overflow;
+    s_unlock_ready=0U;
+    __set_PRIMASK(p);
+    return ok;
 }

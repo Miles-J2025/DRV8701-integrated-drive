@@ -38,8 +38,9 @@ void BspMotor_SetOutput(MotorId_t id, int16_t duty)
     {
         return;
     }
-    if (duty > 1000) duty = 1000;
-    if (duty < -1000) duty = -1000;
+    if (duty == 0) { BspMotor_Stop(id); return; }
+    if (duty > 500) duty = 500;
+    if (duty < -500) duty = -500;
     if (((s_output[id] < 0) && (duty > 0)) || ((s_output[id] > 0) && (duty < 0)))
     {
         __HAL_TIM_SET_COMPARE(&htim2, Motor_Channel(id), 0U);

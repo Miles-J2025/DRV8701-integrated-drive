@@ -67,4 +67,16 @@
 #define APP_CONTROL_PERIOD_MS            10U
 #define APP_FAULT_STARTUP_FILTER_MS       250U
 
+/* Unverified timing targets; production calibration motion remains disabled. */
+#ifndef APP_V17_ENABLE_CAL_PULSE
+#define APP_V17_ENABLE_CAL_PULSE 0U
+#endif
+#define APP_V17_CAL_DUTY 100U
+#define APP_V17_CAL_PULSE_MS 500U
+#define APP_V17_CONTROL_DEADLINE_MS 40U
+#define APP_V17_CAL_SESSION_MS 300000U
+#define APP_V17_CAL_MAX_ATTEMPTS 3U
+#if APP_V17_CAL_DUTY > 100U || APP_V17_CAL_PULSE_MS > 500U || APP_V17_CAL_PULSE_MS == 0U
+#error Calibration limits exceed the unverified bench envelope
+#endif
 #endif
