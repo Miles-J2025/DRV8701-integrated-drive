@@ -2,3 +2,10 @@
 *.uvgui.*
 Thumbs.db
 .DS_Store
+
+# Keil generated files in the imported projects
+/车载电驱_v1.6.0_Keil5/Objects/
+/车载电驱_v1.6.0_Keil5/*.lst
+/Handheld_F103/工程/build/
+/Handheld_F103/工程/MDK-ARM/*.lst
+/Handheld_F103/烧录/Handheld_F103.hex
