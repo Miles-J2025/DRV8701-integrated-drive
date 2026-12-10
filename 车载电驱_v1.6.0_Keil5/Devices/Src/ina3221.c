@@ -4,6 +4,8 @@
 #define REG_CONFIG 0x00U
 #define REG_SHUNT 0x01U
 #define REG_BUS 0x02U
+#define REG_MASK_ENABLE 0x0FU
+#define CONVERSION_READY 0x0001U
 /* All 3 channels, continuous shunt and bus, baseline conversion settings. */
 #define CONFIG_DEFAULT 0x7127U
 #define TIMEOUT_MS 2U
@@ -35,6 +37,16 @@ HAL_StatusTypeDef Ina3221_Init(I2C_HandleTypeDef *hi2c,uint8_t address_7bit)
         return HAL_ERROR;
     s_ready=1;
     return HAL_OK;
+}
+
+HAL_StatusTypeDef Ina3221_ConversionReady(void)
+{
+    uint16_t flags;
+    if (!s_ready || Read16(REG_MASK_ENABLE,&flags)!=HAL_OK) {
+        s_ready=0;
+        return HAL_ERROR;
+    }
+    return (flags&CONVERSION_READY)?HAL_OK:HAL_BUSY;
 }
 
 static int32_t SignedCode(uint16_t raw)

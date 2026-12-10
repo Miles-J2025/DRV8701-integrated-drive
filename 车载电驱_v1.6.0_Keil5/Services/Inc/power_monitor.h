@@ -13,6 +13,8 @@ typedef struct
 
 void PowerMonitor_Init(void);
 void PowerMonitor_Task100ms(void);
+/* Foreground, once per control tick; advances one pending sweep step. */
+void PowerMonitor_Service10ms(void);
 void PowerMonitor_GetStatus(PowerStatus_t *status);
 
 #endif

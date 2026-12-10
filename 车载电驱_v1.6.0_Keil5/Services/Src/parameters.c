@@ -2,6 +2,7 @@
 #include "app_config.h"
 #include "vehicle_v17_contract.h"
 #include "bsp_encoder.h"
+#include "power_monitor.h"
 #include <limits.h>
 
 #define PAGE_A 0x0800F800UL
@@ -295,6 +296,7 @@ void V17_DataTick10ms(uint32_t now_ms)
     int32_t raw[2];
     unsigned i;
     uint32_t elapsed=now_ms-s_last_tick;
+    PowerMonitor_Service10ms();
     V17_EncoderRawCounts(raw);
     if (!s_window_started || elapsed>RPM_MAX_GAP_MS) {
         ResetEstimate();

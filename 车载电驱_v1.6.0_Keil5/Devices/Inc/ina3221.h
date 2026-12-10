@@ -10,5 +10,6 @@ typedef struct {
 HAL_StatusTypeDef Ina3221_Init(I2C_HandleTypeDef *hi2c,uint8_t address_7bit);
 HAL_StatusTypeDef Ina3221_Read(Ina3221Sample_t *sample);
 HAL_StatusTypeDef Ina3221_ReadChannel(uint8_t channel,Ina3221Sample_t *sample);
+HAL_StatusTypeDef Ina3221_ConversionReady(void);
 uint8_t Ina3221_IsReady(void);
 #endif

@@ -5,46 +5,71 @@
 #include "main.h"
 #include <string.h>
 
-#define POWER_STALE_MS 500U
+#define POWER_STALE_MS 300U
 static V17PowerStatus s_power;
 static uint32_t s_channel_ms[3];
-static uint8_t s_ready, s_next;
+static uint8_t s_ready, s_pending, s_step;
 
 void PowerMonitor_Init(void)
 {
     memset(&s_power,0,sizeof(s_power));
     memset(s_channel_ms,0,sizeof(s_channel_ms));
-    s_ready=0; s_next=0;
+    s_ready=0; s_pending=0; s_step=0;
 }
 
-/* One channel per control-side call; app retains 100 ms scheduling.
-   No retry loop or all-channel burst on a failing bus. */
 void PowerMonitor_Task100ms(void)
 {
 #if APP_FEATURE_INA3221
+    /* Request a sweep, without any bus operation in the 100 ms task. */
+    if (!s_pending) { s_pending=1; s_step=0; }
+#endif
+}
+
+/* A calls V17_DataTick10ms once per control cycle. The sweep uses one
+   readiness check and at most one channel per tick, no retry burst. */
+void PowerMonitor_Service10ms(void)
+{
+#if APP_FEATURE_INA3221
     Ina3221Sample_t sample;
-    unsigned i=s_next;
-    uint8_t bit=(uint8_t)(1U<<i);
+    unsigned i;
+    uint8_t bit;
     uint32_t now;
+    HAL_StatusTypeDef status;
+    if (!s_pending) return;
     if (!s_ready) {
         s_ready=Ina3221_Init(&hi2c2,0x40U)==HAL_OK;
+        s_pending=0;
         return;
     }
-    s_next=(uint8_t)((i+1U)%3U);
+    if (!s_step) {
+        status=Ina3221_ConversionReady();
+        if (status==HAL_OK) s_step=1;
+        else {
+            s_pending=0;
+            if (!Ina3221_IsReady()) { s_ready=0; s_power.valid=0; }
+        }
+        return;
+    }
+    i=s_step-1U;
+    bit=(uint8_t)(1U<<i);
     if (Ina3221_ReadChannel((uint8_t)i,&sample)!=HAL_OK) {
         s_power.valid&=(uint8_t)~bit;
-        if (!Ina3221_IsReady()) { s_ready=0; s_power.valid=0; }
-        return;
+        if (!Ina3221_IsReady()) {
+            s_ready=0; s_power.valid=0; s_pending=0;
+            return;
+        }
+    } else {
+        now=HAL_GetTick();
+        s_power.mv[i]=sample.bus_mv[i];
+        s_power.ma[i]=sample.current_ma[i];
+        s_power.mw[i]=(int32_t)((int64_t)s_power.mv[i]*s_power.ma[i]/1000LL);
+        s_channel_ms[i]=now;
+        s_power.sample_ms=now;
+        s_power.valid|=bit;
+        /* Nominal shunts are documented, not physically calibrated. */
+        s_power.calibrated=0;
     }
-    now=HAL_GetTick();
-    s_power.mv[i]=sample.bus_mv[i];
-    s_power.ma[i]=sample.current_ma[i];
-    s_power.mw[i]=(int32_t)((int64_t)s_power.mv[i]*s_power.ma[i]/1000LL);
-    s_channel_ms[i]=now;
-    s_power.sample_ms=now;
-    s_power.valid|=bit;
-    /* Hardware nominal shunts are documented, not physically calibrated. */
-    s_power.calibrated=0;
+    if (++s_step>3U) s_pending=0;
 #endif
 }
 
