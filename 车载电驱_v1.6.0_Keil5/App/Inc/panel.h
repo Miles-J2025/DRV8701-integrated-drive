@@ -13,8 +13,8 @@ typedef struct {
     PanelDialog dialog;
     uint8_t focus, menu_item, choice, turns, window_index, draft_window;
     uint16_t draft_limit;
-    uint8_t editing;
-    uint32_t generation, context;
+    uint8_t editing, cal_terminal;
+    uint32_t generation, context, draft_generation;
     V17Result result;
 } PanelState_t;
 void Panel_Init(void);

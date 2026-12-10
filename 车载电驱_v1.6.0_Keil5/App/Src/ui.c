@@ -108,6 +108,7 @@ static void car(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigS
     }
     Oled_Line(63,10,63,40);
     if (p->result != V17_OK) text(0,40,result(p->result));
+    else if (s->mode==V17_LOCKED && p->focus==0) text(0,40,"LINK: UNLOCK");
     else if (p->focus==2) text(0,40,s->mode==V17_REMOTE||s->mode==V17_ARM_WAIT?"> RC OFF  EC: OK":"> RC ARM  EC: OK");
     else {
         sprintf(b,"%sLIM %u%%%s",p->focus==1?">":"",(unsigned)(p->focus==1?p->draft_limit:cfg->active.remote_limit)/10U,p->editing?"*":"");
@@ -176,7 +177,7 @@ static void powers(const PanelState_t *p,const V17ControlStatus *s,const V17Powe
     static const char *const names[]={"5V","VHV","VMT"};
     unsigned i; char b[24];
     header("POWER 4/5",s);
-    text(0,8,"RAIL"); text(25,8,"V"); text(60,8,"A"); text(96,8,"W");
+    text(0,8,"RAIL"); right(54,8,"V"); right(91,8,"A"); right(128,8,"W");
     line(16);
     for(i=0;i<3;i++) {
         int y=24+8*(int)i; uint8_t valid=valid_power(pw,now,i),u=(pw->calibrated&(1U<<i))==0;
@@ -201,7 +202,7 @@ static void link(const PanelState_t *p,const V17ControlStatus *s)
     row_pair(40,"TIMEOUT","500MS");
     footer(p,p->focus==1?"> DIAG  EC: OK":p->focus==2?"> FAULT ACK":p->focus==3?"> UNLOCK": "K3 SELECT");
 }
-static void enc(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigStatus *cfg,const V17EncoderStatus *e)
+static void enc(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigStatus *cfg,const V17EncoderStatus *e,uint32_t now)
 {
     int32_t raw[2]; char b[24]; unsigned i;
     V17_EncoderRawCounts(raw); header("ENC INFO",s);
@@ -212,7 +213,11 @@ static void enc(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigS
         sprintf(b,"%c E%u CPR %u %c",i?'R':'L',(unsigned)w->encoder_id+1U,(unsigned)w->cpr,w->encoder_sign<0?'-':'+');
         text(0,24+8*(int)i,b);
     }
-    (void)e;
+    for(i=0;i<2;i++) {
+        if(valid_rpm(e,cfg,now,i)) sprintf(b,"%c RPM %ld",i?'R':'L',(long)e->rpm[i]);
+        else sprintf(b,"%c RPM --",i?'R':'L');
+        text(0,40+8*(int)i,b);
+    }
     footer(p,"HOLD EC: BACK");
 }
 static void cal(const PanelState_t *p,const V17ControlStatus *s)
@@ -234,17 +239,17 @@ static void cal(const PanelState_t *p,const V17ControlStatus *s)
         text(0,16,step==V17_CAL_L_SETTLE?"LEFT TEST END":"RIGHT TEST END"); text(0,32,"WHEEL STOPPED?"); break;
     case V17_CAL_L_WHICH: case V17_CAL_R_WHICH:
         text(0,8,step==V17_CAL_L_WHICH?"EXPECT LEFT":"EXPECT RIGHT");
-        text(0,24,"ACTUAL WHEEL?"); text(0,40,">"); text(12,40,which[p->choice%5U]); foot="K1/K2 SEL  EC OK"; break;
+        text(0,24,"ACTUAL WHEEL?"); text(0,40,">"); text(12,40,which[p->choice%5U]); sprintf(b,"%u/5",(unsigned)p->choice%5U+1U); right(128,40,b); foot="K1/K2 SEL  EC OK"; break;
     case V17_CAL_L_DIR: case V17_CAL_R_DIR:
         text(0,8,step==V17_CAL_L_DIR?"LEFT WHEEL":"RIGHT WHEEL");
-        text(0,24,"ACTUAL DIRECTION?"); text(0,40,">"); text(12,40,dir[p->choice%3U]); foot="K1/K2 SEL  EC OK"; break;
+        text(0,24,"ACTUAL DIRECTION?"); text(0,40,">"); text(12,40,dir[p->choice%3U]); sprintf(b,"%u/3",(unsigned)p->choice%3U+1U); right(128,40,b); foot="K1/K2 SEL  EC OK"; break;
     case V17_CAL_REVIEW_MAP: case V17_CAL_REVIEW_ALL:
         for(i=0;i<2;i++) {
             const V17Wheel *w=&s->candidate.wheel[i];
             sprintf(b,"%c M%u%c E%u%c %u",i?'R':'L',(unsigned)w->motor_id+1U,w->drive_polarity<0?'-':'+',(unsigned)w->encoder_id+1U,w->encoder_sign<0?'-':'+',(unsigned)w->cpr);
             text(0,16+8*(int)i,b);
         }
-        sprintf(b,"WHEEL OK %u/3",(unsigned)s->cal_passed); text(0,32,b);
+        sprintf(b,"L %s / R %s",(s->cal_passed&1U)?"OK":"--",(s->cal_passed&2U)?"OK":"--"); text(0,32,b);
         text(0,48,step==V17_CAL_REVIEW_MAP?(p->choice?"> ENC CAL":"> SKIP ENC"):(p->choice?"> APPLY":"> CANCEL"));
         foot="K1/K2 SEL  EC OK"; break;
     case V17_CAL_ENC_L_READY: case V17_CAL_ENC_R_READY:
@@ -282,7 +287,7 @@ static void menu(const PanelState_t *p,const V17ControlStatus *s,const V17Config
         sprintf(b,"CTX %lu",(unsigned long)s->context); text(0,24,b); footer(p,"HOLD EC: BACK"); break;
     default:
         header("CONFIRM",s);
-        if(p->dialog==PANEL_SETTINGS_CONFIRM) { text(0,16,"ENTER SETTINGS?"); text(0,32,"DRIVE DISARMED"); footer(p,"EC: CONFIRM"); }
+        if(p->dialog==PANEL_SETTINGS_CONFIRM) { text(0,16,"ENTER SETTINGS?"); text(0,32,"WILL DISARM DRIVE"); footer(p,"EC: CONFIRM"); }
         else if(p->dialog==PANEL_FAULT_CONFIRM) { text(0,16,"ACK FAULT?"); text(0,32,"NO AUTO START"); footer(p,"EC: CONFIRM"); }
         else if(p->dialog==PANEL_UNLOCK_CONFIRM) { text(0,16,"UNLOCK STOP?"); text(0,24,"CLEAR CAUSE FIRST"); text(0,40,"NO AUTO START"); footer(p,"HOLD EC: UNLOCK"); }
         else if(p->dialog==PANEL_RESTORE_CONFIRM) { text(0,16,"RESTORE DEFAULTS?"); text(0,32,"DRIVE NOT ARMED"); footer(p,"HOLD EC: RESTORE"); }
@@ -298,6 +303,7 @@ void Ui_Init(void)
 void Ui_Service10ms(void)
 {
     if(!pending || !ready) return;
+    if(Panel_State()->generation!=frame_gen) { pending=0; return; }
     if(Oled_UpdatePage(row)!=HAL_OK) {
         ready=pending=0; Panel_DisplayResult(frame_gen,frame_context,0); return;
     }
@@ -316,8 +322,8 @@ void Ui_Task100ms(void)
     }
     if(pending) return; /* never tear a frame during page transfer */
     Oled_Clear();
-    if(s.mode==V17_CAL) cal(p,&s);
-    else if(p->dialog==PANEL_ENC) enc(p,&s,&cfg,&e);
+    if(s.mode==V17_CAL || p->cal_terminal) cal(p,&s);
+    else if(p->dialog==PANEL_ENC) enc(p,&s,&cfg,&e,now);
     else if(p->dialog!=PANEL_BROWSE) menu(p,&s,&cfg);
     else switch(p->page) {
     case PANEL_CAR: car(p,&s,&cfg,&pw,now); break;

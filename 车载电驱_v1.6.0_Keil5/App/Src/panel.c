@@ -21,7 +21,9 @@ static void sync(const V17ControlStatus *s)
     if (!initialized || p.context != s->context || old_mode != s->mode ||
         old_step != s->cal_step || old_stop != s->stop_reasons ||
         old_fault != (uint8_t)(s->active_faults | s->latched_faults)) {
+        clear_edit();
         if (!initialized || old_step != s->cal_step) {
+            p.cal_terminal = s->cal_step == V17_CAL_DONE || s->cal_step == V17_CAL_ABORT;
             p.choice = (s->cal_step == V17_CAL_L_WHICH || s->cal_step == V17_CAL_R_WHICH) ?
                 V17_WHICH_UNSURE : (s->cal_step == V17_CAL_L_DIR || s->cal_step == V17_CAL_R_DIR) ?
                 V17_DIR_UNSURE : 0;
@@ -74,17 +76,26 @@ static uint8_t wrap(uint8_t n, int step, uint8_t count)
 static void focus_next(const V17ControlStatus *s)
 {
     V17ConfigStatus cfg;
-    uint8_t count = p.page == PANEL_CAR || p.page == PANEL_MOTOR ? 3 :
-                    p.page == PANEL_PWM ? 2 : p.page == PANEL_LINK ? 4 : 1;
-    (void)s;
+    uint8_t count = p.page == PANEL_CAR ? (s->mode == V17_LOCKED ? 2 : 3) :
+                    p.page == PANEL_MOTOR ? 3 : p.page == PANEL_PWM ? 2 :
+                    p.page == PANEL_LINK ? (s->mode == V17_LOCKED ? 4 : 2) : 1;
     p.focus = wrap(p.focus, 1, count);
     p.result = V17_OK;
     p.editing = 0;
     if (p.page == PANEL_CAR && p.focus == 1) {
-        V17_GetConfig(&cfg); p.draft_limit = cfg.active.remote_limit;
+        V17_GetConfig(&cfg); p.draft_limit = cfg.active.remote_limit; p.draft_generation = cfg.generation;
     }
     if (p.page == PANEL_PWM && p.focus == 1) p.draft_window = p.window_index;
     invalidate();
+}
+static void limit_apply(void)
+{
+    V17ConfigStatus cfg;
+    V17_GetConfig(&cfg);
+    if (cfg.generation != p.draft_generation) { p.result = V17_STALE; invalidate(); }
+    else request(V17_LIMIT,p.draft_limit);
+    V17_GetConfig(&cfg);
+    p.draft_limit = cfg.active.remote_limit; p.draft_generation = cfg.generation; p.editing = 0;
 }
 static void adjust(int step)
 {
@@ -111,7 +122,7 @@ static void cal_handle(const InputEvent_t *e, const V17ControlStatus *s, uint8_t
         } else if (st == V17_CAL_REVIEW_MAP || st == V17_CAL_SAVE || st == V17_CAL_CHECK ||
                    st == V17_CAL_REVIEW_ALL) p.choice = wrap(p.choice, step, 2);
         else return;
-        invalidate(); return;
+        p.result = V17_OK; invalidate(); return;
     }
     if (!confirmed || e->type != INPUT_CLICK || e->key != BSP_INPUT_EC_KEY) return;
     switch (st) {
@@ -152,7 +163,7 @@ static void browse(const InputEvent_t *e,const V17ControlStatus *s,uint8_t confi
     if (e->type != INPUT_CLICK) return;
     switch (p.page) {
     case PANEL_CAR:
-        if (p.focus == 1 && p.editing) { request(V17_LIMIT,p.draft_limit); clear_edit(); }
+        if (p.focus == 1 && p.editing) { limit_apply(); clear_edit(); }
         else if (p.focus == 2) { request(s->mode == V17_REMOTE || s->mode == V17_ARM_WAIT ? V17_DISARM : V17_ARM,1); clear_edit(); }
         break;
     case PANEL_MOTOR:
@@ -184,8 +195,11 @@ static void dialog(const InputEvent_t *e,const V17ControlStatus *s,uint8_t confi
     if (e->key != BSP_INPUT_EC_KEY || !confirmed) return;
     if (e->type == INPUT_HOLD) {
         if (p.dialog == PANEL_UNLOCK_CONFIRM) request(V17_UNLOCK,1);
-        else if (p.dialog == PANEL_RESTORE_CONFIRM) request(V17_RESTORE_DEFAULTS,1);
-        else if (p.dialog == PANEL_MENU) request(V17_LEAVE_MAINT,1);
+        else if (p.dialog == PANEL_RESTORE_CONFIRM) {
+            request(V17_RESTORE_DEFAULTS,1); p.dialog = PANEL_MENU; clear_edit(); invalidate(); return;
+        } else if (p.dialog == PANEL_MENU) {
+            if (request(V17_LEAVE_MAINT,1) != V17_OK) return;
+        }
         else if (s->mode == V17_MAINT && p.dialog != PANEL_SETTINGS_CONFIRM) {
             p.dialog = PANEL_MENU; clear_edit(); invalidate(); return;
         }
@@ -197,14 +211,14 @@ static void dialog(const InputEvent_t *e,const V17ControlStatus *s,uint8_t confi
         if (request(V17_ENTER_MAINT,1) == V17_OK) { p.dialog = PANEL_MENU; p.menu_item = 0; }
         break;
     case PANEL_MENU:
-        if (p.menu_item == 0) { V17_GetConfig(&cfg); p.draft_limit = cfg.active.remote_limit; p.dialog = PANEL_CONTROL; }
+        if (p.menu_item == 0) { V17_GetConfig(&cfg); p.draft_limit = cfg.active.remote_limit; p.draft_generation = cfg.generation; p.dialog = PANEL_CONTROL; }
         else if (p.menu_item == 1) request(V17_CAL_BEGIN,1);
         else if (p.menu_item == 2) p.dialog = PANEL_ENC;
         else if (p.menu_item == 3) p.dialog = PANEL_SAVE_CONFIRM;
         else p.dialog = PANEL_RESTORE_CONFIRM;
         invalidate(); break;
     case PANEL_CONTROL:
-        if (p.editing) { request(V17_LIMIT,p.draft_limit); p.editing = 0; }
+        if (p.editing) limit_apply();
         break;
     case PANEL_SAVE_CONFIRM: request(V17_SAVE,1); p.dialog = PANEL_MENU; break;
     case PANEL_FAULT_CONFIRM: request(V17_FAULT_CLEAR,1); p.dialog = PANEL_BROWSE; break;
@@ -244,7 +258,11 @@ void Panel_Task(void)
             pressed = 0;
         }
         if (s.mode == V17_CAL) cal_handle(&e,&s,confirmed);
-        else if (p.dialog != PANEL_BROWSE) dialog(&e,&s,confirmed);
+        else if (p.cal_terminal) {
+            if (confirmed && e.key == BSP_INPUT_EC_KEY && (e.type == INPUT_CLICK || e.type == INPUT_HOLD)) {
+                p.cal_terminal=0; p.page=PANEL_LINK; clear_edit(); invalidate();
+            }
+        } else if (p.dialog != PANEL_BROWSE) dialog(&e,&s,confirmed);
         else browse(&e,&s,confirmed);
         if (reset_queue) break;
     }
