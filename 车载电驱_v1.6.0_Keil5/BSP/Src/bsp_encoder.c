@@ -1,5 +1,11 @@
 #include "bsp_encoder.h"
 #include "main.h"
+#include <limits.h>
+
+static int32_t Signed32(uint32_t x)
+{
+    return x<=INT32_MAX ? (int32_t)x : -1-(int32_t)(UINT32_MAX-x);
+}
 
 static volatile uint32_t s_count[MOTOR_COUNT]; /* modular odometry, including reverse */
 static uint32_t s_read_count[MOTOR_COUNT], s_read_tick[MOTOR_COUNT];
@@ -25,27 +31,28 @@ void BspEncoder_Service1ms(void)
     unsigned i;
     for (i=0; i<MOTOR_COUNT; ++i) {
         uint16_t now = Encoder_Counter((MotorId_t)i);
-        int16_t change = (int16_t)(uint16_t)(now - s_previous[i]);
+        uint16_t difference = (uint16_t)(now - s_previous[i]);
+        int32_t change = difference<=32767U ? (int32_t)difference : (int32_t)difference-65536;
         s_previous[i] = now;
-        s_count[i] += (uint32_t)(int32_t)change;
+        s_count[i] += (uint32_t)change;
     }
 }
 
 int32_t BspEncoder_GetCount(MotorId_t id)
 {
-    return (id < MOTOR_COUNT) ? (int32_t)s_count[id] : 0;
+    return ((unsigned)id < MOTOR_COUNT) ? Signed32(s_count[id]) : 0;
 }
 
 void BspEncoder_Read(MotorId_t id, EncoderSample_t *sample)
 {
-    if (id < MOTOR_COUNT && sample) {
+    if ((unsigned)id < MOTOR_COUNT && sample) {
         uint32_t irq = __get_PRIMASK();
         uint32_t count, now;
         __disable_irq();
         count = s_count[id];
         now = HAL_GetTick();
-        sample->count = (int32_t)count;
-        sample->delta = (int32_t)(count - s_read_count[id]);
+        sample->count = Signed32(count);
+        sample->delta = Signed32(count - s_read_count[id]);
         sample->elapsed_ms = now - s_read_tick[id];
         s_read_count[id] = count;
         s_read_tick[id] = now;
@@ -63,7 +70,7 @@ int32_t BspEncoder_TakeDelta(MotorId_t id)
 void BspEncoder_Reset(MotorId_t id)
 {
     uint32_t irq;
-    if (id >= MOTOR_COUNT) return;
+    if ((unsigned)id >= MOTOR_COUNT) return;
     irq = __get_PRIMASK();
     __disable_irq();
     s_previous[id] = Encoder_Counter(id);
