@@ -10,7 +10,7 @@ for pulse in 0 1; do
     tests/a/test_control.c "$C/Services/Src/vehicle_control.c" "$C/Services/Src/motor_control.c" \
     "$C/Services/Src/communication.c" "$C/Services/Src/fault_manager.c" "$C/BSP/Src/bsp_input.c" \
     -o "$tmp/test"
-  for case in boot boot_key arm_reject link key_overflow fault_between limits mix reverse overrun calibration cli radio wrap; do
+  for case in boot boot_key arm_reject link key_overflow fault_between limits mix reverse overrun calibration cli radio wrap save_later; do
     "$tmp/test" "$case"
   done
 done

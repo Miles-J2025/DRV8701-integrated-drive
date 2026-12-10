@@ -12,7 +12,12 @@
 #define CAR_MAP_THROTTLE_SECOND 1U
 #define CAR_MAP_THROTTLE_INVERT 2U
 #define CAR_MAP_STEERING_INVERT 4U
-#define CAR_TELEM_FIELDS  5U
+/* Optional fields: legacy peers ignore requests beyond D4. No change to RF format. */
+#define CAR_TELEM_LIMIT   0xD5U     /* unsigned permille, 0xffff unavailable */
+#define CAR_TELEM_RPM_L   0xD6U     /* signed rpm, 0x8000 unavailable */
+#define CAR_TELEM_RPM_R   0xD7U
+#define CAR_TELEM_POWER   0xD8U     /* signed 0.1 W, 0x8000 unavailable */
+#define CAR_TELEM_FIELDS  9U
 #define CAR_TELEM_STALE_MS 650U
 
 #endif

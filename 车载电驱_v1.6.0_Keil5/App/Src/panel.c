@@ -76,7 +76,7 @@ static uint8_t wrap(uint8_t n, int step, uint8_t count)
 static void focus_next(const V17ControlStatus *s)
 {
     V17ConfigStatus cfg;
-    uint8_t count = p.page == PANEL_CAR ? (s->mode == V17_LOCKED ? 2 : 3) :
+    uint8_t count = p.page == PANEL_CAR ? 2 :
                     p.page == PANEL_MOTOR ? 3 : p.page == PANEL_PWM ? 2 :
                     p.page == PANEL_LINK ? (s->mode == V17_LOCKED ? 4 : 2) : 1;
     p.focus = wrap(p.focus, 1, count);
@@ -164,7 +164,6 @@ static void browse(const InputEvent_t *e,const V17ControlStatus *s,uint8_t confi
     switch (p.page) {
     case PANEL_CAR:
         if (p.focus == 1 && p.editing) { limit_apply(); clear_edit(); }
-        else if (p.focus == 2) { request(s->mode == V17_REMOTE || s->mode == V17_ARM_WAIT ? V17_DISARM : V17_ARM,1); clear_edit(); }
         break;
     case PANEL_MOTOR:
         if (p.focus == 1) request(V17_CAL_BEGIN,1);
@@ -260,6 +259,7 @@ void Panel_Task(void)
         if (s.mode == V17_CAL) cal_handle(&e,&s,confirmed);
         else if (p.cal_terminal) {
             if (confirmed && e.key == BSP_INPUT_EC_KEY && (e.type == INPUT_CLICK || e.type == INPUT_HOLD)) {
+                if (s.mode == V17_MAINT && request(V17_LEAVE_MAINT,1) != V17_OK) break;
                 p.cal_terminal=0; p.page=PANEL_LINK; clear_edit(); invalidate();
             }
         } else if (p.dialog != PANEL_BROWSE) dialog(&e,&s,confirmed);

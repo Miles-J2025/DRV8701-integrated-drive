@@ -34,7 +34,7 @@ static const char *status(const V17ControlStatus *s)
     case V17_ARM_WAIT: return "CENTER";
     case V17_MAINT: return "MAINT";
     case V17_CAL: return "CAL";
-    case V17_STANDBY: return "STANDBY";
+    case V17_STANDBY: return s->rx_valid?"CENTER":"WAIT RC";
     default: return "BOOT";
     }
 }
@@ -109,7 +109,6 @@ static void car(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigS
     Oled_Line(63,10,63,40);
     if (p->result != V17_OK) text(0,40,result(p->result));
     else if (s->mode==V17_LOCKED && p->focus==0) text(0,40,"LINK: UNLOCK");
-    else if (p->focus==2) text(0,40,s->mode==V17_REMOTE||s->mode==V17_ARM_WAIT?"> RC OFF  EC: OK":"> RC ARM  EC: OK");
     else {
         sprintf(b,"%sLIM %u%%%s",p->focus==1?">":"",(unsigned)(p->focus==1?p->draft_limit:cfg->active.remote_limit)/10U,p->editing?"*":"");
         text(0,40,b); right(128,40,cfg->dirty?"DIRTY":"");
@@ -196,7 +195,7 @@ static void link(const PanelState_t *p,const V17ControlStatus *s)
     if(!s->rx_valid) strcpy(b,"--"); else if(s->rx_age_ms>9999U) strcpy(b,"10S+");
     else sprintf(b,"%luMS",(unsigned long)s->rx_age_ms);
     row_pair(16,"RX AGE",b);
-    row_pair(24,"PERMIT",s->permit==V17_REMOTE_DRIVE?"DRIVE":s->permit==V17_CAL_PULSE?"CAL":"NONE");
+    row_pair(24,"OUTPUT",s->permit==V17_REMOTE_DRIVE?"RC":s->permit==V17_CAL_PULSE?"CAL":"ZERO");
     sprintf(b,"%02X/%02X",(unsigned)s->active_faults,(unsigned)s->latched_faults);
     row_pair(32,"FAULT A/L",b);
     row_pair(40,"TIMEOUT","500MS");
@@ -263,8 +262,8 @@ static void cal(const PanelState_t *p,const V17ControlStatus *s)
         sprintf(b,"T4 %ld",(long)raw[1]); text(0,40,b); foot="EC: FINISH"; break;
     case V17_CAL_SAVE: text(0,16,"CONFIG APPLIED"); text(0,32,p->choice?"> SAVE FLASH":"> SAVE LATER"); foot="K1/K2 SEL  EC OK"; break;
     case V17_CAL_CHECK: text(0,8,"CHECK MOTOR/POWER"); text(0,16,"CHECK WIRING"); text(0,40,p->choice?"> RETRY":"> EXIT"); foot="K1/K2 SEL  EC OK"; break;
-    case V17_CAL_DONE: text(0,16,"CAL COMPLETE"); text(0,32,"DRIVE NOT ARMED"); foot="EC: EXIT"; break;
-    case V17_CAL_ABORT: text(0,16,"CAL ABORTED"); text(0,32,"CHECK FAULT"); foot="EC: EXIT"; break;
+    case V17_CAL_DONE: text(0,16,"CAL COMPLETE"); text(0,32,"EC EXIT TO RC"); foot="EC: EXIT"; break;
+    case V17_CAL_ABORT: text(0,16,"CAL CANCELLED"); text(0,32,s->stop_reasons?"CHECK FAULT":"NO NEW CONFIG"); foot="EC: EXIT"; break;
     default: text(0,16,"WAIT"); break;
     }
     footer(p,foot);
@@ -287,10 +286,10 @@ static void menu(const PanelState_t *p,const V17ControlStatus *s,const V17Config
         sprintf(b,"CTX %lu",(unsigned long)s->context); text(0,24,b); footer(p,"HOLD EC: BACK"); break;
     default:
         header("CONFIRM",s);
-        if(p->dialog==PANEL_SETTINGS_CONFIRM) { text(0,16,"ENTER SETTINGS?"); text(0,32,"WILL DISARM DRIVE"); footer(p,"EC: CONFIRM"); }
-        else if(p->dialog==PANEL_FAULT_CONFIRM) { text(0,16,"ACK FAULT?"); text(0,32,"NO AUTO START"); footer(p,"EC: CONFIRM"); }
-        else if(p->dialog==PANEL_UNLOCK_CONFIRM) { text(0,16,"UNLOCK STOP?"); text(0,24,"CLEAR CAUSE FIRST"); text(0,40,"NO AUTO START"); footer(p,"HOLD EC: UNLOCK"); }
-        else if(p->dialog==PANEL_RESTORE_CONFIRM) { text(0,16,"RESTORE DEFAULTS?"); text(0,32,"DRIVE NOT ARMED"); footer(p,"HOLD EC: RESTORE"); }
+        if(p->dialog==PANEL_SETTINGS_CONFIRM) { text(0,16,"ENTER SETTINGS?"); text(0,32,"PAUSES RC OUTPUT"); footer(p,"EC: CONFIRM"); }
+        else if(p->dialog==PANEL_FAULT_CONFIRM) { text(0,16,"ACK FAULT?"); text(0,32,"CENTER TO DRIVE"); footer(p,"EC: CONFIRM"); }
+        else if(p->dialog==PANEL_UNLOCK_CONFIRM) { text(0,16,"UNLOCK STOP?"); text(0,24,"CLEAR CAUSE FIRST"); text(0,40,"CENTER TO DRIVE"); footer(p,"HOLD EC: UNLOCK"); }
+        else if(p->dialog==PANEL_RESTORE_CONFIRM) { text(0,16,"RESTORE DEFAULTS?"); text(0,32,"CENTER TO DRIVE"); footer(p,"HOLD EC: RESTORE"); }
         else { text(0,16,"SAVE CONFIG?"); text(0,32,cfg->dirty?"RAM DIRTY":"RAM CLEAN"); footer(p,"EC: SAVE HOLD:BACK"); }
         break;
     }

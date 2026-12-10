@@ -261,6 +261,22 @@ static void Comm_ReplyTelemetry(uint8_t field,uint8_t token)
         reply[2]=(APP_RC_THROTTLE_BYTE?CAR_MAP_THROTTLE_SECOND:0U)|
             (APP_RC_THROTTLE_SIGN<0?CAR_MAP_THROTTLE_INVERT:0U)|
             (APP_RC_STEERING_SIGN<0?CAR_MAP_STEERING_INVERT:0U);
+    } else if(field>=CAR_TELEM_LIMIT && field<=CAR_TELEM_POWER) {
+        int32_t value=-32768;
+        if(field==CAR_TELEM_LIMIT) {
+            V17ConfigStatus c; V17_GetConfig(&c); value=c.active.remote_limit;
+        } else if(field==CAR_TELEM_RPM_L || field==CAR_TELEM_RPM_R) {
+            V17EncoderStatus e; uint8_t i=(uint8_t)(field-CAR_TELEM_RPM_L); V17_GetEncoder(&e);
+            if((e.rpm_valid&(1U<<i)) && HAL_GetTick()-e.sample_ms<=500U &&
+                e.rpm[i]>=-32767 && e.rpm[i]<=32767) value=e.rpm[i];
+        } else {
+            V17PowerStatus p; V17_GetPower(&p);
+            if(p.valid&4U) {
+                int32_t units=p.mw[2]/100;
+                if(units>=-32767 && units<=32767) value=units;
+            }
+        }
+        reply[2]=(uint8_t)value; reply[3]=(uint8_t)((uint16_t)value>>8);
     } else return;
     (void)Nrf24_SendTelemetry(reply,sizeof(reply));
 }
@@ -300,8 +316,10 @@ void Communication_Task10ms(void)
                 VehicleControl_InvalidFrame(); have=0; field=0; continue;
             }
             t=nt; a=na; have=1;
-            /* Unknown telemetry field does not change valid axis semantics. */
-            field=(payload[2]>=CAR_TELEM_VOLTAGE && payload[2]<=CAR_TELEM_MAPPING)?payload[2]:0;
+            /* Latest valid command wins; an older neutral in this batch cannot
+             * enable driving if the newest command is non-neutral. The former
+             * multi-frame ARM qualification has been removed. */
+            field=(payload[2]>=CAR_TELEM_VOLTAGE && payload[2]<=CAR_TELEM_POWER)?payload[2]:0;
             token=payload[3];
         }
         if(have) {

@@ -39,7 +39,9 @@ typedef enum { V17_ARM, V17_DISARM, V17_LIMIT, V17_ENTER_MAINT, V17_LEAVE_MAINT,
 enum { V17_WHICH_LEFT=0, V17_WHICH_RIGHT=1, V17_WHICH_NONE=2,
  V17_WHICH_BOTH=3, V17_WHICH_UNSURE=4, V17_DIR_FORWARD=0,
  V17_DIR_REVERSE=1, V17_DIR_UNSURE=2 };
-/* A owns these: UI calls only in foreground. Context from snapshot; reject stale
+/* V17_ARM_WAIT and V17_ARM are reserved compatibility values in R2.
+ * V17_REMOTE_DRIVE denotes the local output path, not an RF authorization.
+ * A owns these: UI calls only in foreground. Context from snapshot; reject stale
  * confirmations. Increment context on dangerous state/step changes. STOP bypasses UI queue.
  * LIMIT value=permille; WHICH/DIR enum above; ENC_SELECT 0 skip/1 proceed;
  * ENC_START value=1..10 turns; confirmations carry 1 when required.
