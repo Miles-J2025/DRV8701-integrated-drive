@@ -18,9 +18,12 @@ static void Fault_StopMask(uint8_t mask)
 
 void FaultManager_Init(void)
 {
-    s_pending = 0U;
+    uint32_t p=__get_PRIMASK();
+    __disable_irq();
     s_active = BspFault_ReadActive();
-    s_latched = 0U;
+    s_latched = s_active | s_pending;
+    s_pending = 0U;
+    __set_PRIMASK(p);
     s_startup_tick = HAL_GetTick();
     s_startup = 1U;
     Fault_StopMask(s_active);

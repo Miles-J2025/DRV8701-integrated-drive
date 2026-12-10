@@ -1,6 +1,7 @@
 #include "bsp_input.h"
 #include "board.h"
 #include "vehicle_v17_contract.h"
+#include "vehicle_control.h"
 static volatile uint8_t s_unlock_phase, s_unlock_ready;
 
 typedef struct {
@@ -42,6 +43,7 @@ static void Input_Emit(InputEventType_t type, uint8_t key, int8_t step)
         s_overflow = 1U;
         s_unlock_phase = s_unlock_ready = 0U;
         s_ignore_keys = 1U;
+        VehicleControl_InputOverflowFromISR();
         return;
     }
     s_events[s_head].type = type;
@@ -95,6 +97,7 @@ static void Input_Buttons(uint8_t held, uint8_t raw, uint32_t tick)
     }
     if (held && held != BSP_INPUT_EC_KEY) s_unlock_phase = s_unlock_ready = 0U;
     if (held == 0U) {
+        s_unlock_ready = 0U;
         if (previous && !s_ignore_keys && !s_hold_sent && !s_press_turned) {
             if (previous == BSP_INPUT_EC_KEY) s_unlock_phase = 1U;
             Input_Emit(INPUT_CLICK,previous,0);
@@ -155,7 +158,7 @@ static void Input_Knob(uint8_t down)
     }
     s_edges += step;
     if (s_edges == APP_EC11_EDGES_PER_DETENT || s_edges == -APP_EC11_EDGES_PER_DETENT) {
-        if (down) s_press_turned = 1U;
+        if (down) { s_press_turned = 1U; s_unlock_phase = s_unlock_ready = 0U; }
         else if (!s_held) Input_Emit(INPUT_TURN,0,(int8_t)(step * APP_EC11_DIRECTION));
         s_edges = 0;
     }

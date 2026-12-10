@@ -6,7 +6,7 @@
 #include "main.h"
 #include "motor_control.h"
 #include "fault_manager.h"
-#include "power_monitor.h"
+#include "vehicle_v17_contract.h"
 #include "vehicle_control.h"
 #include "bsp_buzzer.h"
 #include "bsp_input.h"
@@ -24,22 +24,17 @@ static volatile uint16_t s_tx_chunk;
 static volatile uint8_t s_tx_busy;
 static uint8_t s_tx_buffer[COMM_UART_TX_BUFFER_SIZE];
 static char s_command[COMM_COMMAND_BUFFER_SIZE];
-static uint8_t s_command_length;
+static uint8_t s_command_length, s_drop_line;
+static volatile uint8_t s_rx_overflow;
 static uint8_t s_radio_ready;
 static uint8_t s_radio_seen;
 static uint32_t s_radio_tick;
 
 uint8_t Communication_GetRadioAge(uint32_t *age_ms)
 {
-    *age_ms = HAL_GetTick() - s_radio_tick;
+    if(age_ms) *age_ms = s_radio_seen ? HAL_GetTick() - s_radio_tick : UINT32_MAX;
     return s_radio_seen;
 }
-
-typedef enum
-{
-    COMM_SOURCE_UART = 0,
-    COMM_SOURCE_NRF
-} CommSource_t;
 
 static void Comm_TxKick(void)
 {
@@ -100,394 +95,238 @@ static void Comm_SendInt(int32_t value)
     Communication_SendText(&text[index]);
 }
 
-static MotorId_t Comm_MotorId(const char *command)
+static void Comm_KeyInt(const char *key,int32_t n)
 {
-    return (command[1] == '2') ? MOTOR_2 : MOTOR_1;
+    Communication_SendText(key); Comm_SendInt(n);
 }
-
-static void Comm_SendMotorStatus(MotorId_t id)
+static void Comm_Result(V17Result r)
 {
-    MotorStatus_t status;
-    MotorControl_GetStatus(id, &status);
-    Communication_SendText((id == MOTOR_1) ? "M1 " : "M2 ");
-    Communication_SendText((status.state == MOTOR_STATE_FAULT) ? "FAULT " :
-                           (status.run_requested != 0U) ? "RUN " : "STOP ");
-    Communication_SendText("DUTY="); Comm_SendInt(status.duty_permille);
-    Communication_SendText(" DIR="); Comm_SendInt(status.direction);
-    Communication_SendText(" OUT="); Comm_SendInt(status.output_permille);
-    Communication_SendText(" ENC="); Comm_SendInt(status.encoder_count);
-    Communication_SendText(" RPM="); Comm_SendInt(status.speed_rpm);
+    if(r==V17_OK) Communication_SendText("OK\r\n");
+    else { Comm_KeyInt("ERR RESULT=",r); Communication_SendText("\r\n"); }
+}
+static void Comm_Control(void)
+{
+    V17ControlStatus v;
+    V17ConfigStatus cfg;
+    V17_GetControl(&v); V17_GetConfig(&cfg);
+    Comm_KeyInt("MODE=",v.mode); Comm_KeyInt(" PERMIT=",v.permit);
+    Comm_KeyInt(" STOP=",v.stop_reasons); Comm_KeyInt(" LIM=",cfg.active.remote_limit);
+    Comm_KeyInt(" L=",v.applied_lr[0]); Comm_KeyInt(" R=",v.applied_lr[1]);
+    Comm_KeyInt(" RX_VALID=",v.rx_valid);
+    Comm_KeyInt(" RX_AGE=",v.rx_age_ms>INT32_MAX?-1:(int32_t)v.rx_age_ms);
+    Comm_KeyInt(" DRIVE_AGE=",v.drive_age_ms>INT32_MAX?-1:(int32_t)v.drive_age_ms);
     Communication_SendText("\r\n");
 }
-
-static void Comm_SendVehicleStatus(void)
+static void Comm_Encoder(void)
 {
-    VehicleStatus_t status;
-    VehicleControl_GetStatus(&status);
-    Communication_SendText("CAR MODE=");
-    Communication_SendText((status.mode == VEHICLE_MODE_REMOTE) ? "REMOTE" : "LOCAL");
-    Communication_SendText(" LINK=");
-    Communication_SendText(status.link_lost ? "LOST" :
-                           VehicleControl_IsRemoteLinkOk() ? "OK" : "--");
-    Communication_SendText(" AGE="); Comm_SendInt(status.link_age_ms);
-    Communication_SendText(" THR="); Comm_SendInt(status.throttle);
-    Communication_SendText(" STR="); Comm_SendInt(status.steering);
-    Communication_SendText(" LEFT="); Comm_SendInt(status.left_output);
-    Communication_SendText(" RIGHT="); Comm_SendInt(status.right_output);
-    Communication_SendText(" LIMIT="); Comm_SendInt(status.speed_limit);
-    Communication_SendText(" ESTOP="); Comm_SendInt(status.estop_latched);
+    V17EncoderStatus e; unsigned i;
+    V17_GetEncoder(&e);
+    for(i=0;i<2;i++) {
+        Communication_SendText(i?"R ":"L ");
+        Comm_KeyInt("CNT=",e.count[i]); Comm_KeyInt(" RPM_VALID=",!!(e.rpm_valid&(1U<<i)));
+        if(e.rpm_valid&(1U<<i)) Comm_KeyInt(" RPM=",e.rpm[i]);
+        else Communication_SendText(" RPM=--");
+        Communication_SendText("\r\n");
+    }
+}
+static void Comm_Parameters(void)
+{
+    V17ConfigStatus cfg; unsigned i;
+    V17_GetConfig(&cfg);
+    Comm_KeyInt("LIM=",cfg.active.remote_limit);
+    Comm_KeyInt(" DIRTY=",cfg.dirty); Comm_KeyInt(" STORAGE=",cfg.storage_valid);
+    Comm_KeyInt(" WHEEL_OK=",cfg.active.wheel_verified);
+    Comm_KeyInt(" ENC_OK=",cfg.active.encoder_verified);
     Communication_SendText("\r\n");
-}
-
-static void Comm_Uppercase(char *text)
-{
-    while (*text != '\0')
-    {
-        if ((*text >= 'a') && (*text <= 'z')) *text = (char)(*text - ('a' - 'A'));
-        ++text;
+    for(i=0;i<2;i++) {
+        V17Wheel *w=&cfg.active.wheel[i];
+        Communication_SendText(i?"R ":"L ");
+        Comm_KeyInt("MOTOR=",w->motor_id+1); Comm_KeyInt(" POL=",w->drive_polarity);
+        Comm_KeyInt(" ENC=",w->encoder_id+1); Comm_KeyInt(" SIGN=",w->encoder_sign);
+        Comm_KeyInt(" CPR=",w->cpr); Communication_SendText("\r\n");
     }
 }
-
-static uint8_t Comm_ParsePair(const char *text, int32_t *first, int32_t *second)
+/* Strict decimal 0..500: no sign, whitespace, suffix, or overflow. */
+static uint8_t Comm_ParseLimit(const char *s,int32_t *out)
 {
-    char *end;
-    long value;
-    value = strtol(text, &end, 10);
-    if (end == text) return 0U;
-    *first = value;
-    while (*end == ' ') ++end;
-    text = end;
-    value = strtol(text, &end, 10);
-    if (end == text) return 0U;
-    while (*end == ' ') ++end;
-    if (*end != '\0') return 0U;
-    *second = value;
-    return 1U;
+    uint32_t n=0;
+    if(!*s) return 0;
+    for(;*s;s++) {
+        if(*s<'0' || *s>'9') return 0;
+        n=n*10U+(uint32_t)(*s-'0');
+        if(n>500U) return 0;
+    }
+    *out=(int32_t)n; return 1;
 }
-
-static void Comm_Process(char *command, CommSource_t source)
+static void Comm_Process(char *command)
 {
-    MotorId_t id;
-    Comm_Uppercase(command);
-    if ((strcmp(command, "HELP") == 0) || (strcmp(command, "?") == 0))
-    {
-        Communication_SendText("HELP STATUS? CAR? DRIVE throttle steering LIMIT n MODE LOCAL STOP ESTOP [CLEAR] M1|M2 RUN|STOP|REV|DIR F|R|DUTY n FAULT? FAULT CLEAR PWR? BEEP BEEP? NRF? VER?\r\n");
-    }
-    else if (strcmp(command, "STATUS?") == 0)
-    {
-        Comm_SendMotorStatus(MOTOR_1);
-        Comm_SendMotorStatus(MOTOR_2);
-    }
-    else if (strcmp(command, "STOP") == 0)
-    {
-        VehicleControl_Stop();
-        Communication_SendText("OK STOP\r\n");
-    }
-    else if (strncmp(command, "DRIVE ", 6U) == 0)
-    {
-        int32_t throttle;
-        int32_t steering;
-        if ((Comm_ParsePair(&command[6], &throttle, &steering) == 0U) ||
-            (throttle < -1000) || (throttle > 1000) ||
-            (steering < -1000) || (steering > 1000))
-        {
-            if (source == COMM_SOURCE_UART) Communication_SendText("ERR DRIVE RANGE -1000..1000\r\n");
-            return;
-        }
-        if (source == COMM_SOURCE_NRF) { s_radio_tick = HAL_GetTick(); s_radio_seen = 1U; }
-        if (VehicleControl_SetRemoteCommand((int16_t)throttle, (int16_t)steering) == 0U)
-        {
-            if (source == COMM_SOURCE_UART) Communication_SendText(VehicleControl_IsEmergencyStopped() ?
-                "ERR ESTOP\r\n" : (VehicleControl_InDirectionSetup() ? "ERR WHEEL SETUP\r\n" : "ERR CENTER FIRST\r\n"));
-            return;
-        }
-        if (source == COMM_SOURCE_UART) Communication_SendText("OK DRIVE\r\n");
-    }
-    else if (strcmp(command, "CAR STOP") == 0)
-    {
-        VehicleControl_Stop();
-        if (source == COMM_SOURCE_UART) Communication_SendText("OK CAR STOP\r\n");
-    }
-    else if (strcmp(command, "CAR?") == 0)
-    {
-        Comm_SendVehicleStatus();
-    }
-    else if (strncmp(command, "LIMIT ", 6U) == 0)
-    {
-        long value = strtol(&command[6], 0, 10);
-        if ((value < 0) || (value > (long)APP_MOTOR_MAX_DUTY_PERMILLE))
-        {
-            Communication_SendText("ERR LIMIT RANGE\r\n");
-            return;
-        }
-        VehicleControl_SetSpeedLimit((uint16_t)value);
-        Communication_SendText("OK LIMIT\r\n");
-    }
-    else if (strcmp(command, "MODE LOCAL") == 0)
-    {
-        VehicleControl_EnterLocal();
-        Communication_SendText("OK LOCAL\r\n");
-    }
-    else if (strcmp(command, "ESTOP") == 0)
-    {
-        VehicleControl_EmergencyStop();
-        Communication_SendText("OK ESTOP\r\n");
-    }
-    else if (strcmp(command, "ESTOP CLEAR") == 0)
-    {
-        VehicleControl_ClearEmergencyStop();
-        Communication_SendText("OK ESTOP CLEAR\r\n");
-    }
-    else if (strcmp(command, "KEYS?") == 0)
-    {
-        Communication_SendText("KEYS HELD="); Comm_SendInt(BspInput_GetHeld());
+    char *p; int32_t limit;
+    V17ControlStatus v;
+    for(p=command;*p;p++) if(*p>='a'&&*p<='z') *p=(char)(*p-'a'+'A');
+    V17_GetControl(&v);
+    if(!strcmp(command,"HELP") || !strcmp(command,"?"))
+        Communication_SendText("STATUS? CAR? PARAM? ENC? DIAG? LIMIT n STOP CAR STOP ESTOP FAULT? FAULT CLEAR SAVE PWR? KEYS? BEEP BEEP? NRF? VER?\r\n");
+    else if(!strcmp(command,"STATUS?") || !strcmp(command,"CAR?")) Comm_Control();
+    else if(!strcmp(command,"ENC?")) Comm_Encoder();
+    else if(!strcmp(command,"PARAM?")) Comm_Parameters();
+    else if(!strcmp(command,"DIAG?")) {
+        uint32_t gap,overruns; VehicleControl_GetTiming(&gap,&overruns);
+        Comm_KeyInt("MAX_CONTROL_GAP_MS=",gap>INT32_MAX?INT32_MAX:(int32_t)gap);
+        Comm_KeyInt(" OVERRUNS=",overruns>INT32_MAX?INT32_MAX:(int32_t)overruns);
         Communication_SendText("\r\n");
     }
-    else if ((command[0] == 'M') && ((command[1] == '1') || (command[1] == '2')) && (command[2] == ' '))
-    {
-        if (VehicleControl_InDirectionSetup() && strcmp(&command[3], "STOP") != 0)
-        {
-            Communication_SendText("ERR WHEEL SETUP\r\n");
-            return;
-        }
-        if ((VehicleControl_IsEmergencyStopped() != 0U) && (strcmp(&command[3], "STOP") != 0))
-        {
-            Communication_SendText("ERR ESTOP\r\n");
-            return;
-        }
-        VehicleControl_EnterLocal();
-        id = Comm_MotorId(command);
-        if (strcmp(&command[3], "RUN") == 0) MotorControl_Run(id);
-        else if (strcmp(&command[3], "STOP") == 0) MotorControl_Stop(id);
-        else if (strcmp(&command[3], "REV") == 0) MotorControl_Reverse(id);
-        else if (strcmp(&command[3], "DIR F") == 0)
-        {
-            MotorStatus_t status;
-            MotorControl_GetStatus(id, &status);
-            if (status.direction < 0) MotorControl_Reverse(id);
-        }
-        else if (strcmp(&command[3], "DIR R") == 0)
-        {
-            MotorStatus_t status;
-            MotorControl_GetStatus(id, &status);
-            if (status.direction > 0) MotorControl_Reverse(id);
-        }
-        else if (strncmp(&command[3], "DUTY ", 5U) == 0)
-        {
-            long value = strtol(&command[8], 0, 10);
-            if ((value < 0) || (value > 1000)) { Communication_SendText("ERR RANGE\r\n"); return; }
-            MotorControl_SetDuty(id, (uint16_t)value);
-        }
-        else { Communication_SendText("ERR CMD\r\n"); return; }
-        Communication_SendText("OK\r\n");
+    else if(!strcmp(command,"STOP") || !strcmp(command,"CAR STOP"))
+        Comm_Result(V17_Request(V17_DISARM,1,v.context));
+    else if(!strcmp(command,"ESTOP")) {
+        V17_StopFromISR(V17_STOP_ESTOP); Comm_Result(V17_OK);
     }
-    else if (strcmp(command, "FAULT?") == 0)
-    {
-        Communication_SendText("FAULT ACTIVE="); Comm_SendInt(FaultManager_GetActive());
-        Communication_SendText(" LATCHED="); Comm_SendInt(FaultManager_GetLatched());
-        Communication_SendText("\r\n");
+    else if(!strcmp(command,"ESTOP CLEAR"))
+        Communication_SendText("ERR LOCAL UNLOCK REQUIRED\r\n");
+    else if(!strncmp(command,"LIMIT ",6)) {
+        if(Comm_ParseLimit(command+6,&limit)) Comm_Result(V17_Request(V17_LIMIT,limit,v.context));
+        else Communication_SendText("ERR LIMIT RANGE/FORMAT\r\n");
     }
-    else if (strcmp(command, "FAULT CLEAR") == 0)
-    {
-        uint8_t before = FaultManager_GetLatched();
-        uint8_t cleared = FaultManager_Clear();
-        if (cleared && before) VehicleControl_EnterLocal();
-        Communication_SendText(cleared ? "OK\r\n" : "ERR ACTIVE\r\n");
+    else if(!strcmp(command,"SAVE")) Comm_Result(V17_Request(V17_SAVE,1,v.context));
+    else if(!strcmp(command,"FAULT CLEAR")) Comm_Result(V17_Request(V17_FAULT_CLEAR,1,v.context));
+    else if(!strcmp(command,"FAULT?")) {
+        Comm_KeyInt("FAULT ACTIVE=",v.active_faults); Comm_KeyInt(" LATCHED=",v.latched_faults);
+        Comm_KeyInt(" STOP=",v.stop_reasons); Communication_SendText("\r\n");
     }
-    else if (strcmp(command, "PWR?") == 0)
-    {
-        PowerStatus_t power;
-        uint8_t i;
-        PowerMonitor_GetStatus(&power);
-        if (power.ready == 0U) { Communication_SendText("PWR OFFLINE\r\n"); return; }
-        for (i = 0U; i < 3U; ++i)
-        {
-            Communication_SendText((i == 0U) ? "5V" : (i == 1U) ? "VHV" : "VMT");
-            Communication_SendText(" V_MV="); Comm_SendInt(power.bus_mv[i]);
-            Communication_SendText(" I_MA="); Comm_SendInt(power.current_ma[i]);
+    else if(!strcmp(command,"PWR?")) {
+        V17PowerStatus power; unsigned i; V17_GetPower(&power);
+        for(i=0;i<3;i++) {
+            Communication_SendText(i==0?"5V":i==1?"VHV":"VMT");
+            if(power.valid&(1U<<i)) {
+                Comm_KeyInt(" MV=",power.mv[i]); Comm_KeyInt(" MA=",power.ma[i]);
+                Comm_KeyInt(" MW=",power.mw[i]);
+                Comm_KeyInt(" CAL=",!!(power.calibrated&(1U<<i)));
+            } else Communication_SendText(" --");
             Communication_SendText("\r\n");
         }
     }
-    else if (strcmp(command, "BEEP?") == 0)
-    {
-        Communication_SendText("BEEP MS="); Comm_SendInt(BspBuzzer_RemainingMs());
-        Communication_SendText(" PIN="); Comm_SendInt(HAL_GPIO_ReadPin(BUZZER_GPIO_Port, BUZZER_Pin));
-        Communication_SendText("\r\n");
+    else if(!strcmp(command,"KEYS?")) {
+        Comm_KeyInt("KEYS HELD=",BspInput_GetHeld()); Communication_SendText("\r\n");
     }
-    else if (strcmp(command, "BEEP") == 0)
-    {
-        Communication_SendText(BspBuzzer_Beep(100U) ? "OK\r\n" : "BUSY\r\n");
+    else if(!strcmp(command,"BEEP?")) {
+        Comm_KeyInt("BEEP MS=",BspBuzzer_RemainingMs()); Communication_SendText("\r\n");
     }
-    else if (strcmp(command, "NRF?") == 0)
-    {
-        Communication_SendText((s_radio_ready != 0U) ? "NRF READY\r\n" : "NRF OFFLINE\r\n");
-    }
-    else if (strcmp(command, "VER?") == 0)
-    {
-        Communication_SendText(FW_PRODUCT_NAME " " FW_VERSION_STRING "\r\n");
-    }
-    else if (*command != '\0') Communication_SendText("ERR UNKNOWN\r\n");
+    else if(!strcmp(command,"BEEP")) Communication_SendText(BspBuzzer_Beep(100U)?"OK\r\n":"BUSY\r\n");
+    else if(!strcmp(command,"NRF?")) Communication_SendText(s_radio_ready?"NRF READY\r\n":"NRF OFFLINE\r\n");
+    else if(!strcmp(command,"VER?")) Communication_SendText(FW_PRODUCT_NAME " " FW_VERSION_STRING "\r\n");
+    else if(*command) Communication_SendText("ERR UNKNOWN\r\n");
 }
-
 void Communication_Init(void)
 {
-    s_rx_head = 0U;
-    s_rx_tail = 0U;
-    s_tx_head = 0U;
-    s_tx_tail = 0U;
-    s_tx_chunk = 0U;
-    s_tx_busy = 0U;
-    s_command_length = 0U;
-    s_radio_ready = 0U;
-    s_radio_seen = 0U;
+    s_rx_head=s_rx_tail=s_rx_overflow=s_drop_line=s_command_length=0;
+    s_tx_head=s_tx_tail=s_tx_chunk=s_tx_busy=0;
+    s_radio_ready=s_radio_seen=0;
 #if APP_FEATURE_UART_CLI
-    (void)HAL_UART_Receive_IT(&huart1, &s_uart_rx_byte, 1U);
+    (void)HAL_UART_Receive_IT(&huart1,&s_uart_rx_byte,1U);
     Communication_SendText("\r\n" FW_PRODUCT_NAME " " FW_VERSION_STRING " READY\r\n");
 #endif
-#if APP_FEATURE_NRF24L01
-    s_radio_ready = (Nrf24_Init(&hspi2) == HAL_OK) ? 1U : 0U;
+#if APP_FEATURE_NRF24L01 && COMM_NRF_JOYSTICK
+    s_radio_ready=Nrf24_Init(&hspi2)==HAL_OK;
 #endif
 }
-
 void Communication_UartRxComplete(void)
 {
-    uint8_t next = (uint8_t)((s_rx_head + 1U) % COMM_UART_RX_BUFFER_SIZE);
-    if (next != s_rx_tail)
-    {
-        s_rx_buffer[s_rx_head] = s_uart_rx_byte;
-        s_rx_head = next;
-    }
-    (void)HAL_UART_Receive_IT(&huart1, &s_uart_rx_byte, 1U);
+    uint8_t next=(uint8_t)((s_rx_head+1U)%COMM_UART_RX_BUFFER_SIZE);
+    if(next!=s_rx_tail && !s_rx_overflow) {
+        s_rx_buffer[s_rx_head]=s_uart_rx_byte; s_rx_head=next;
+    } else s_rx_overflow=1U;
+    (void)HAL_UART_Receive_IT(&huart1,&s_uart_rx_byte,1U);
 }
-
 #if APP_FEATURE_NRF24L01 && COMM_NRF_JOYSTICK
-static void Comm_ReplyTelemetry(uint8_t field, uint8_t token)
+static void Comm_ReplyTelemetry(uint8_t field,uint8_t token)
 {
-    uint8_t reply[4] = {field, token, 0U, 0U};
-    if (field == CAR_TELEM_VOLTAGE || field == CAR_TELEM_CURRENT)
-    {
-        PowerStatus_t power;
-        int32_t value;
-        PowerMonitor_GetStatus(&power);
-        if (field == CAR_TELEM_VOLTAGE)
-        {
-            value = power.bus_mv[2];
-            if (!power.sample_valid || value < 0 || value >= 65535) value = 65535;
+    uint8_t reply[4]={field,token,0,0};
+    if(field==CAR_TELEM_VOLTAGE || field==CAR_TELEM_CURRENT) {
+        V17PowerStatus p; int32_t value; V17_GetPower(&p);
+        if(field==CAR_TELEM_VOLTAGE) {
+            value=p.mv[2];
+            if(!(p.valid&4U) || value<0 || value>=65535) value=65535;
+        } else {
+            value=p.ma[2];
+            if(!(p.valid&4U) || value<-32767 || value>32767) value=-32768;
         }
-        else
-        {
-            value = power.current_ma[2];
-            if (!power.sample_valid || value < -32767 || value > 32767) value = -32768;
+        reply[2]=(uint8_t)value; reply[3]=(uint8_t)((uint16_t)value>>8);
+    } else if(field==CAR_TELEM_WHEELS || field==CAR_TELEM_FAULT) {
+        V17ControlStatus v; V17_GetControl(&v);
+        if(field==CAR_TELEM_WHEELS) {
+            reply[2]=(uint8_t)(v.applied_lr[0]/10); reply[3]=(uint8_t)(v.applied_lr[1]/10);
+        } else {
+            reply[2]=v.active_faults|v.latched_faults; reply[3]=v.stop_reasons!=0;
         }
-        reply[2] = (uint8_t)value;
-        reply[3] = (uint8_t)((uint16_t)value >> 8);
-    }
-    else if (field == CAR_TELEM_WHEELS)
-    {
-        MotorStatus_t left, right;
-        MotorControl_GetStatus((MotorId_t)APP_VEHICLE_LEFT_MOTOR, &left);
-        MotorControl_GetStatus((MotorId_t)APP_VEHICLE_RIGHT_MOTOR, &right);
-        reply[2] = (uint8_t)(left.output_permille / 10);
-        reply[3] = (uint8_t)(right.output_permille / 10);
-    }
-    else if (field == CAR_TELEM_FAULT)
-    {
-        VehicleStatus_t vehicle;
-        VehicleControl_GetStatus(&vehicle);
-        reply[2] = FaultManager_GetActive() | FaultManager_GetLatched();
-        reply[3] = vehicle.estop_latched;
-    }
-    else if (field == CAR_TELEM_MAPPING)
-    {
-        reply[2] = (APP_RC_THROTTLE_BYTE ? CAR_MAP_THROTTLE_SECOND : 0U) |
-                   (APP_RC_THROTTLE_SIGN < 0 ? CAR_MAP_THROTTLE_INVERT : 0U) |
-                   (APP_RC_STEERING_SIGN < 0 ? CAR_MAP_STEERING_INVERT : 0U);
-    }
-    else return;
-    (void)Nrf24_SendTelemetry(reply, sizeof(reply));
+    } else if(field==CAR_TELEM_MAPPING) {
+        reply[2]=(APP_RC_THROTTLE_BYTE?CAR_MAP_THROTTLE_SECOND:0U)|
+            (APP_RC_THROTTLE_SIGN<0?CAR_MAP_THROTTLE_INVERT:0U)|
+            (APP_RC_STEERING_SIGN<0?CAR_MAP_STEERING_INVERT:0U);
+    } else return;
+    (void)Nrf24_SendTelemetry(reply,sizeof(reply));
 }
 #endif
-
 void Communication_Task10ms(void)
 {
-    while (s_rx_tail != s_rx_head)
-    {
-        char c = (char)s_rx_buffer[s_rx_tail];
-        s_rx_tail = (uint8_t)((s_rx_tail + 1U) % COMM_UART_RX_BUFFER_SIZE);
-        if ((c == '\r') || (c == '\n'))
-        {
-            if (s_command_length != 0U)
-            {
-                s_command[s_command_length] = '\0';
-                Comm_Process(s_command, COMM_SOURCE_UART);
-                s_command_length = 0U;
-            }
+    unsigned budget=32;
+    while(budget--) {
+        char ch; uint32_t p=__get_PRIMASK(); __disable_irq();
+        if(s_rx_overflow) {
+            s_rx_tail=s_rx_head; s_rx_overflow=0; s_drop_line=1; s_command_length=0;
         }
-        else if (s_command_length < (COMM_COMMAND_BUFFER_SIZE - 1U)) s_command[s_command_length++] = c;
-        else s_command_length = 0U;
+        if(s_rx_tail==s_rx_head) { __set_PRIMASK(p); break; }
+        ch=(char)s_rx_buffer[s_rx_tail];
+        s_rx_tail=(uint8_t)((s_rx_tail+1U)%COMM_UART_RX_BUFFER_SIZE);
+        __set_PRIMASK(p);
+        if(ch=='\r'||ch=='\n') {
+            if(!s_drop_line && s_command_length) {
+                s_command[s_command_length]='\0'; Comm_Process(s_command);
+            }
+            s_drop_line=s_command_length=0;
+        } else if(!s_drop_line) {
+            if(ch<32 || ch>126 || s_command_length>=COMM_COMMAND_BUFFER_SIZE-1U) {
+                s_drop_line=1; s_command_length=0;
+            } else s_command[s_command_length++]=ch;
+        }
     }
-#if APP_FEATURE_NRF24L01
-    if (s_radio_ready != 0U)
-    {
-        uint8_t payload[COMM_NRF_PAYLOAD_SIZE + 1U];
-        uint8_t packet;
-#if COMM_NRF_JOYSTICK
-        uint8_t reply_field = 0U, reply_token = 0U;
-        uint8_t have_command = 0U;
-        int16_t throttle = 0, steering = 0;
-#endif
-        /* The hardware RX FIFO holds three payloads. Bound work per control tick. */
-        for (packet = 0U; packet < 3U; ++packet)
-        {
-            uint8_t length = Nrf24_Receive(payload, COMM_NRF_PAYLOAD_SIZE);
-            if (length == 0U) break;
-#if COMM_NRF_JOYSTICK
-            int16_t t, s;
-            if (!VehicleControl_DecodeJoystick(payload, length, &t, &s)) continue;
-            throttle = t;
-            steering = s;
-            have_command = 1U;
-            if (payload[2] >= CAR_TELEM_VOLTAGE && payload[2] <= CAR_TELEM_MAPPING)
-            {
-                reply_field = payload[2];
-                reply_token = payload[3];
+#if APP_FEATURE_NRF24L01 && COMM_NRF_JOYSTICK
+    if(s_radio_ready) {
+        uint8_t payload[COMM_NRF_PAYLOAD_SIZE], packet, field=0, token=0, have=0;
+        int16_t t=0,a=0;
+        for(packet=0;packet<3;packet++) {
+            int16_t nt,na;
+            uint8_t n=Nrf24_Receive(payload,sizeof(payload));
+            if(!n) break;
+            if(!VehicleControl_DecodeJoystick(payload,n,&nt,&na)) {
+                VehicleControl_InvalidFrame(); have=0; field=0; continue;
             }
-#else
-            payload[length] = '\0';
-            Comm_Process((char *)payload, COMM_SOURCE_NRF);
-#endif
+            t=nt; a=na; have=1;
+            /* Unknown telemetry field does not change valid axis semantics. */
+            field=(payload[2]>=CAR_TELEM_VOLTAGE && payload[2]<=CAR_TELEM_MAPPING)?payload[2]:0;
+            token=payload[3];
         }
-#if COMM_NRF_JOYSTICK
-        if (have_command)
-        {
-            s_radio_tick = HAL_GetTick();
-            s_radio_seen = 1U;
-            (void)VehicleControl_SetRemoteCommand(throttle, steering);
+        if(have) {
+            s_radio_tick=HAL_GetTick(); s_radio_seen=1;
+            (void)VehicleControl_SetRemoteCommand(t,a);
         }
-        if (reply_field != 0U) Comm_ReplyTelemetry(reply_field, reply_token);
-#endif
+        if(field) Comm_ReplyTelemetry(field,token);
     }
 #endif
 }
-
 uint8_t Communication_IsRadioReady(void) { return s_radio_ready; }
-
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    if (huart->Instance == USART1) Communication_UartRxComplete();
+    if(huart->Instance==USART1) Communication_UartRxComplete();
 }
-
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-    if (huart->Instance == USART1) (void)HAL_UART_Receive_IT(&huart1, &s_uart_rx_byte, 1U);
+    if(huart->Instance==USART1) {
+        s_rx_overflow=1U; (void)HAL_UART_Receive_IT(&huart1,&s_uart_rx_byte,1U);
+    }
 }
-
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
-    if (huart->Instance == USART1)
-    {
-        s_tx_tail = (uint16_t)((s_tx_tail + s_tx_chunk) % COMM_UART_TX_BUFFER_SIZE);
-        s_tx_busy = 0U;
-        Comm_TxKick();
+    if(huart->Instance==USART1) {
+        s_tx_tail=(uint16_t)((s_tx_tail+s_tx_chunk)%COMM_UART_TX_BUFFER_SIZE);
+        s_tx_busy=0U; Comm_TxKick();
     }
 }

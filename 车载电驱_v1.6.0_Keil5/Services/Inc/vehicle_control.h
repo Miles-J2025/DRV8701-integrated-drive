@@ -27,6 +27,8 @@ void VehicleControl_Init(void);
 void VehicleControl_Task10ms(void);
 void VehicleControl_SafetyTick1ms(void);
 void VehicleControl_InvalidFrame(void);
+void VehicleControl_InputOverflowFromISR(void);
+void VehicleControl_GetTiming(uint32_t *max_gap_ms,uint32_t *overruns);
 void VehicleControl_EnterLocal(void);
 void VehicleControl_SetDirectionSetup(uint8_t active);
 uint8_t VehicleControl_InDirectionSetup(void);

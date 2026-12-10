@@ -17,7 +17,8 @@ static int8_t stop_dir[2];
 static int16_t physical[2], throttle, steering;
 static uint8_t rx_seen, drive_seen, neutral_n, ready, pulse_wheel;
 static int32_t enc_start[2];
-static uint32_t enc_context;
+static uint32_t enc_context, cal_at, max_gap, overrun_count;
+static uint8_t pulse_attempts[2];
 
 static uint32_t enter(void) { uint32_t p=__get_PRIMASK(); __disable_irq(); return p; }
 static void leave(uint32_t p) { __set_PRIMASK(p); }
@@ -81,7 +82,11 @@ void V17_StopFromISR(uint32_t reasons)
 {
     uint32_t p=enter();
     if (s.mode!=V17_LOCKED || (reasons & ~s.stop_reasons)) {
-        if(s.mode==V17_CAL && reasons!=V17_STOP_CAL_EXIT) { s.cal_step=V17_CAL_ABORT; s.stop_reasons|=V17_STOP_CAL_ABORT; }
+        if(s.mode==V17_CAL) {
+            if(reasons!=V17_STOP_CAL_EXIT) { s.cal_step=V17_CAL_ABORT; s.stop_reasons|=V17_STOP_CAL_ABORT; }
+            s.candidate=cfg; s.cal_passed=0;
+        }
+        if((reasons&V17_STOP_OVERRUN) && !(s.stop_reasons&V17_STOP_OVERRUN)) ++overrun_count;
         s.stop_reasons|=reasons;
         revoke_locked(V17_LOCKED,HAL_GetTick());
     } else {
@@ -108,7 +113,21 @@ static uint32_t safety_reason(uint32_t now)
     if(BspFault_ReadActive() || FaultManager_InhibitMask()) reason|=V17_STOP_DRIVER;
     if(s.permit!=V17_NONE && now-last_tick>=APP_V17_CONTROL_DEADLINE_MS) reason|=V17_STOP_OVERRUN;
     if(s.permit==V17_REMOTE_DRIVE && (!drive_seen || now-last_drive>=500U)) reason|=V17_STOP_LINK;
+    if(s.mode==V17_CAL && now-cal_at>=APP_V17_CAL_SESSION_MS) reason|=V17_STOP_CAL_ABORT;
     return reason;
+}
+void VehicleControl_InputOverflowFromISR(void)
+{
+    uint32_t p=enter();
+    if(s.mode==V17_CAL) V17_StopFromISR(V17_STOP_CAL_ABORT);
+    leave(p);
+}
+void VehicleControl_GetTiming(uint32_t *gap,uint32_t *overruns)
+{
+    uint32_t p=enter();
+    if(gap) *gap=max_gap;
+    if(overruns) *overruns=overrun_count;
+    leave(p);
 }
 void VehicleControl_SafetyTick1ms(void)
 {
@@ -181,6 +200,8 @@ static void output_locked(uint32_t now, uint8_t ramp)
         if(next[i]) BspMotor_SetOutput((MotorId_t)i,next[i]);
         else BspMotor_Stop((MotorId_t)i);
         physical[i]=next[i];
+        reason=safety_reason(HAL_GetTick());
+        if(reason) { V17_StopFromISR(reason); return; }
     }
     for(i=0;i<2;i++) s.applied_lr[i]=(int16_t)(physical[v->wheel[i].motor_id]*v->wheel[i].drive_polarity);
 }
@@ -193,6 +214,7 @@ void VehicleControl_Init(void)
     { uint32_t prior=s.stop_reasons; memset(&s,0,sizeof(s)); s.stop_reasons=prior; } memset(physical,0,sizeof(physical)); memset(stop_dir,0,sizeof(stop_dir));
     cfg=data.active; rx_seen=drive_seen=neutral_n=0; throttle=steering=0;
     s.mode=V17_BOOT; s.context=1; s.epoch=1; s.cal_step=V17_CAL_IDLE;
+    max_gap=overrun_count=0;
     last_tick=HAL_GetTick(); zero_locked(last_tick);
     ready=1;
     if(!structure_ok(&cfg)) V17_StopFromISR(V17_STOP_CONFIG);
@@ -214,6 +236,7 @@ void VehicleControl_Task10ms(void)
     if(s.permit!=V17_NONE && HAL_GetTick()-last_tick>=APP_V17_CONTROL_DEADLINE_MS)
         V17_StopFromISR(V17_STOP_OVERRUN);
     now=HAL_GetTick();
+    if(now-last_tick>max_gap) max_gap=now-last_tick;
     last_tick=now;
     if(!structure_ok(&data.active)) V17_StopFromISR(V17_STOP_CONFIG);
     else if(!same_config(&cfg,&data.active)) {
@@ -227,7 +250,7 @@ void VehicleControl_Task10ms(void)
 void VehicleControl_InvalidFrame(void)
 {
     uint32_t p=enter();
-    if(s.mode==V17_ARM_WAIT) neutral_n=0;
+    neutral_n=0;
     leave(p);
 }
 uint8_t VehicleControl_SetRemoteCommand(int16_t t,int16_t a)
@@ -279,12 +302,18 @@ uint8_t VehicleControl_SetJoystickPacket(const uint8_t *b,uint8_t n)
 }
 static void step(V17CalStep next) { s.cal_step=next; context_next(); }
 static uint8_t confirm(int32_t v) { return v==1 && !BspInput_GetHeld(); }
+/* DataApply must be a bounded RAM transaction, never a Flash write or
+ * peripheral call. Keep the final epoch check and application indivisible
+ * with respect to safety interrupts. Its execution time requires measurement. */
 static V17Result apply_config(const V17Config *v,uint32_t epoch)
 {
-    V17Result result=V17_DataApply(v);
+    V17Result result;
     uint32_t p=enter();
-    if(result==V17_OK) cfg=*v;
-    if(s.epoch!=epoch || s.stop_reasons) result=V17_LOCKED_RESULT;
+    if(s.epoch!=epoch || s.stop_reasons || !safe_inputs()) result=V17_LOCKED_RESULT;
+    else {
+        result=V17_DataApply(v);
+        if(result==V17_OK) cfg=*v;
+    }
     leave(p);
     return result;
 }
@@ -317,7 +346,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
         result=V17_OK; goto done;
     }
     if(s.mode==V17_LOCKED && !(a==V17_RESTORE_DEFAULTS &&
-       s.stop_reasons==V17_STOP_CONFIG)) { result=V17_LOCKED_RESULT; goto done; }
+       (s.stop_reasons&V17_STOP_CONFIG))) { result=V17_LOCKED_RESULT; goto done; }
     if(!safe_inputs()) { result=V17_FAULT_ACTIVE; goto done; }
     switch(a) {
     case V17_ARM:
@@ -332,6 +361,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
         if(s.mode!=V17_STANDBY && s.mode!=V17_REMOTE && s.mode!=V17_MAINT) break;
         if(v>cfg.remote_limit && (!stopped() ||
            (radio_recent(now)&&!is_centered(now)))) { result=V17_NOT_CENTERED; break; }
+        if(v==cfg.remote_limit) { result=V17_OK; break; }
         candidate=cfg; candidate.remote_limit=(uint16_t)v;
         if(!v || v>cfg.remote_limit) revoke_locked(V17_STANDBY,now);
         /* Clamp hardware before publishing a smaller active limit. */
@@ -347,7 +377,10 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
             s.mode!=V17_ARM_WAIT && s.mode!=V17_MAINT)) break;
         if(radio_recent(now)&&!is_centered(now)) { result=V17_NOT_CENTERED; break; }
         revoke_locked(a==V17_CAL_BEGIN?V17_CAL:V17_MAINT,now);
-        if(a==V17_CAL_BEGIN) { s.candidate=cfg; s.candidate.wheel_verified=0; s.cal_passed=0; step(V17_CAL_SAFE); }
+        if(a==V17_CAL_BEGIN) {
+            s.candidate=cfg; s.candidate.wheel_verified=0; s.cal_passed=0;
+            cal_at=now; pulse_attempts[0]=pulse_attempts[1]=0; step(V17_CAL_SAFE);
+        }
         result=V17_OK; break;
     case V17_LEAVE_MAINT:
         if(s.mode==V17_MAINT) { revoke_locked(V17_STANDBY,now); result=V17_OK; }
@@ -366,6 +399,10 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
            now-stop_at[s.candidate.wheel[pulse_wheel].motor_id]<APP_MOTOR_REVERSE_DEADTIME_MS) {
             result=V17_BUSY; break;
         }
+        if(pulse_attempts[pulse_wheel]>=APP_V17_CAL_MAX_ATTEMPTS) {
+            V17_StopFromISR(V17_STOP_CAL_ABORT); result=V17_LOCKED_RESULT; break;
+        }
+        ++pulse_attempts[pulse_wheel];
         pulse_at=now; s.permit=V17_CAL_PULSE; ++s.epoch;
         step(pulse_wheel?V17_CAL_R_PULSE:V17_CAL_L_PULSE); result=V17_OK; break;
     case V17_CAL_SETTLED:
@@ -390,7 +427,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
         if(s.mode!=V17_CAL || !stopped() || BspInput_GetHeld() ||
            (s.cal_step!=V17_CAL_L_DIR && s.cal_step!=V17_CAL_R_DIR) || v<0 || v>2) break;
         w=s.cal_step==V17_CAL_R_DIR;
-        if(v==V17_DIR_FORWARD) { s.cal_passed|=(uint8_t)(1U<<w); step(w?V17_CAL_REVIEW_MAP:V17_CAL_R_READY); }
+        if(v==V17_DIR_FORWARD) { pulse_attempts[w]=0; s.cal_passed|=(uint8_t)(1U<<w); step(w?V17_CAL_REVIEW_MAP:V17_CAL_R_READY); }
         else if(v==V17_DIR_REVERSE) {
             s.candidate.wheel[w].drive_polarity=(int8_t)-s.candidate.wheel[w].drive_polarity;
             s.cal_passed&=(uint8_t)~(1U<<w); step(w?V17_CAL_R_READY:V17_CAL_L_READY);
@@ -401,7 +438,13 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
            !BspInput_GetHeld() && (v==0 || v==1)) {
             s.candidate.wheel_verified=3;
             /* Wheel rewiring can invalidate an earlier encoder calibration. */
-            s.candidate.encoder_verified=0; s.candidate.wheel[0].cpr=s.candidate.wheel[1].cpr=0;
+            if(v || s.candidate.wheel[0].motor_id!=cfg.wheel[0].motor_id ||
+               s.candidate.wheel[1].motor_id!=cfg.wheel[1].motor_id ||
+               s.candidate.wheel[0].drive_polarity!=cfg.wheel[0].drive_polarity ||
+               s.candidate.wheel[1].drive_polarity!=cfg.wheel[1].drive_polarity) {
+                s.candidate.encoder_verified=0;
+                s.candidate.wheel[0].cpr=s.candidate.wheel[1].cpr=0;
+            }
             step(v?V17_CAL_ENC_L_READY:V17_CAL_REVIEW_ALL); result=V17_OK;
         } break;
     case V17_CAL_ENC_START:
@@ -446,7 +489,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
             s.cal_step=V17_CAL_DONE; V17_StopFromISR(V17_STOP_CAL_EXIT);
         } break;
     case V17_CAL_CANCEL:
-        if(s.mode==V17_CAL) { V17_StopFromISR(V17_STOP_CAL_EXIT); result=V17_OK; }
+        if(s.mode==V17_CAL) { s.cal_step=V17_CAL_ABORT; V17_StopFromISR(V17_STOP_CAL_EXIT); result=V17_OK; }
         break;
     case V17_CAL_RETRY:
         if(s.mode==V17_CAL && s.cal_step==V17_CAL_CHECK && confirm(v)) {
@@ -454,16 +497,16 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
         } break;
     case V17_RESTORE_DEFAULTS:
         if(v!=1 || !BspInput_TakeUnlockGesture() || !stopped() ||
-           (s.mode!=V17_MAINT && s.mode!=V17_STANDBY && s.stop_reasons!=V17_STOP_CONFIG)) break;
+           (s.mode!=V17_MAINT && s.mode!=V17_STANDBY && !(s.stop_reasons&V17_STOP_CONFIG))) break;
         revoke_locked(s.mode,now); epoch=s.epoch; leave(p);
         V17_DataDefaults(&candidate);
-        result=structure_ok(&candidate)?V17_DataApply(&candidate):V17_INVALID;
         p=enter();
+        if(epoch!=s.epoch || !safe_inputs()) { result=V17_LOCKED_RESULT; break; }
+        result=structure_ok(&candidate)?V17_DataApply(&candidate):V17_INVALID;
         if(result==V17_OK) {
             cfg=candidate;
-            if(epoch==s.epoch && s.stop_reasons==V17_STOP_CONFIG) s.stop_reasons=0;
+            s.stop_reasons&=~V17_STOP_CONFIG;
             if(!s.stop_reasons) revoke_locked(V17_STANDBY,now);
-            else result=V17_LOCKED_RESULT;
         } break;
     default: result=V17_INVALID; break;
     }
