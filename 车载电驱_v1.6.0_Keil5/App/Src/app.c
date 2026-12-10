@@ -106,5 +106,6 @@ void App_FaultInputChanged(uint16_t gpio_pin)
 
 uint8_t App_GetSelectedMotor(void)
 {
-    return (uint8_t)Panel_State()->selected;
+    /* Legacy accessor: there is no selectable ordinary motor in v1.7. */
+    return 0U;
 }
