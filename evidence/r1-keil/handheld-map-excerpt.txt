@@ -1,0 +1,7 @@
+  Image Entry point : 0x080000ed
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x000050bc, Max: 0x00010000, ABSOLUTE)
+    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x00005078, Max: 0x00010000, ABSOLUTE)
+    Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x08005078, Size: 0x00000be8, Max: 0x00005000, ABSOLUTE)
+    Total RO  Size (Code + RO Data)                20600 (  20.12kB)
+    Total RW  Size (RW Data + ZI Data)              3048 (   2.98kB)
+    Total ROM Size (Code + RO Data + RW Data)      20668 (  20.18kB)

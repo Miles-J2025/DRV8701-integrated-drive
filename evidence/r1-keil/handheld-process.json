@@ -1,0 +1,7 @@
+{
+  "target": "Handheld_F103",
+  "command": "D:\\keil\\keil5\\UV4\\UV4.exe -r \"C:\\Users\\22146\\.codex\\worktrees\\drv8701-r1-keil\\DRV8701-integrated-drive\\Handheld_F103\\工程\\MDK-ARM\\Handheld_F103.uvprojx\" -t \"Handheld_F103\" -o \"C:\\Users\\22146\\.codex\\worktrees\\drv8701-r1-keil\\DRV8701-integrated-drive\\evidence\\r1-keil\\handheld-rebuild.log\"",
+  "started": "2026-12-10T11:46:05.6201705+08:00",
+  "ended": "2026-12-10T11:46:16.1513936+08:00",
+  "exit_code": 0
+}
