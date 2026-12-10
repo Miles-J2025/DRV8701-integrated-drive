@@ -10,6 +10,16 @@ static CarReadings car;
 static uint32_t last_tx, last_draw, requested_at;
 static uint8_t page, field_index, token, pending, request_next = 1;
 static uint8_t ack, lcd_row = 8;
+static uint8_t ack_ring[100], ack_next;
+
+static void RecordAck(uint8_t success)
+{
+    if (car.ack_count == 100U) car.ack_success -= ack_ring[ack_next];
+    else ++car.ack_count;
+    ack_ring[ack_next] = success;
+    car.ack_success += success;
+    ack_next = (uint8_t)((ack_next + 1U) % 100U);
+}
 
 static int8_t SignedGear(uint8_t code)
 {
@@ -26,6 +36,7 @@ static void ReceiveReply(uint32_t now)
     if (pending == CAR_TELEM_WHEELS &&
         ((int8_t)p[2] < -100 || (int8_t)p[2] > 100 || (int8_t)p[3] < -100 || (int8_t)p[3] > 100)) return;
     if (pending == CAR_TELEM_FAULT && ((p[2] & ~3U) || p[3] > 1U)) return;
+    if (pending == CAR_TELEM_MAPPING && ((p[2] & ~7U) || p[3])) return;
     car.word[field] = (uint16_t)(p[2] | ((uint16_t)p[3] << 8));
     car.seen |= (uint8_t)(1U << field);
     car.received[field] = now;
@@ -57,10 +68,11 @@ void Handset_Task(void)
         }
         request_next ^= 1U;
         ack = NRF24L01_Send() == 1U;
+        RecordAck(ack);
     }
     key = Key_GetNum();
     if (key) {
-        page ^= 1U;
+        page = (uint8_t)((page + (key == 1U ? 2U : 1U)) % 3U);
         last_draw = now - 100U;
         lcd_row = 8;
     }

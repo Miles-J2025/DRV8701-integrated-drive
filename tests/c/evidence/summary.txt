@@ -1,0 +1,15 @@
+Host GCC / C99 / -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined.
+Production source commit 9e3bb3f8bbd89b2a415665e469f7b4b42f4e042c
+ui.c 3a8997d13e2f7096f203baa60714f01b454bf49e
+panel.c afe742f3b669a5d35362d2751dc77c0ba99ecb62
+ssd1306.c c3549b083bf48e05fed15e2c4129406014b42768
+PASS: 51 saved pixel frames, 164 completed frames, 2 bus failures; actual renderer and driver, mocked HAL/services.
+Pixel density 731..1609 / 8192 pixels.
+PASS S04: five-page cyclic navigation while REMOTE, zero requests
+PASS S05: draft-only changes, clamp 0..500, cancel, page change, stale config generation
+PASS S31: old EC click at lock ignored; unlock requires separate short/hold gestures
+PASS: ARM and DISARM request only after a displayed fresh EC press; failed display blocks ARM
+PASS: settings, limit, restore with dedicated hold, explicit save, leave maintenance requests
+PASS S17-S23 UI: all calibration request mappings, no pulse re-trigger, fresh right test, 1..10 turns, resync cancel, terminal exit
+PASS panel host C test (mocked V17 services/inputs; not vehicle authority or hardware test).
+No Keil, hardware, actual A/B services or handset timing certification.
