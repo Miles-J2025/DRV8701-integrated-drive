@@ -10,4 +10,4 @@ K1/K2 翻页；车端 CAR 页 K3 选择限幅，EC11 调整确认；长按 K3 �
 保留车端五页与三路 INA3221/编码器/历史 PWM、参数持久化。手持三页增加限幅、VMT 功率（0.1W 量化，EST，未传标定状态）、左右 RPM。旧 D0-D4 不变，新 D5-D8 是可选请求，旧车端不答时显示 --。仍每25ms发控制，每隔一帧请求一个字段；9字段完整轮询约450ms，超650ms显示过期。三路详细功率仍在车端 POWER 页，未扩展手持端独立三路显示。
 
 ## 验证边界
-新增/调整实际源码回归期望，不宣称运行通过。原始 R1 D 报告和旧 ARM 专项用例是历史证据；不要用旧授权预期评价 R2。请从该分支独立 checkout，先运行 `sh tests/r2/run.sh`（真实手持 Rocker/Menu + 外设桩，包含 ADC 无效/过期、ACK/遥测全丢）、`sh tests/a/run.sh`、`sh tests/b/run.sh`、`python tests/c/run_host.py --out <独立目录>`，核对旧 R1 D 断言已不适用；双端用原 Keil 工具链干净 Rebuild，记录日志、map、AXF、HEX、Flash 页。先断开电机动力，两个上电顺序各5次；连续5分钟控制/遥测；人为丢失下行仍保持控制；上行失联归零、非零拒绝、回中恢复；真实故障和 K4 独立保护；再由操作者受控架空轮测试。实际 RF、PWM、INA、Flash 和 Keil 未验证，不合并或发布。
+手持端实际生产 Rocker/Menu 宿主回归已执行通过，13个输入文件逐一与提交 blob SHA 一致，详见 `evidence/r2/handset-host.txt`。其余新增/调整的测试未宣称通过。原始 R1 D 报告和旧 ARM 专项用例是历史证据；不要用旧授权预期评价 R2。请从该分支独立 checkout，先运行 `sh tests/r2/run.sh`（真实手持 Rocker/Menu + 外设桩，包含 ADC 无效/过期、ACK/遥测全丢）、`sh tests/a/run.sh`、`sh tests/b/run.sh`、`python tests/c/run_host.py --out <独立目录>`，核对旧 R1 D 断言已不适用；双端用原 Keil 工具链干净 Rebuild，记录日志、map、AXF、HEX、Flash 页。先断开电机动力，两个上电顺序各5次；连续5分钟控制/遥测；人为丢失下行仍保持控制；上行失联归零、非零拒绝、回中恢复；真实故障和 K4 独立保护；再由操作者受控架空轮测试。实际 RF、PWM、INA、Flash 和 Keil 未验证，不合并或发布。

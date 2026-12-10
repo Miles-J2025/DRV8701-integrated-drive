@@ -1,0 +1,21 @@
+R2 handset host validation — executed on Linux, GNU cc Debian 14.2.0-19, C99 -Wall -Wextra -Werror -pedantic
+Source commit: 5030d3bd5da93afd44ac72ace5d2f39cbcf10c50
+GitHub git checkout blocked: Could not resolve host: github.com. Source/test files copied from connector and git hash-object matched all 13 frozen blobs; no claim of full checkout.
+Command: sh tests/r2/run.sh
+Result: exit 0
+PASS: ADC failure/retry, no DMA, stale DMA, range/error, downlink loss, ACK loss
+All input file blob SHA (actual local git hash-object):
+274b8ecf2ef8e871c9ecd839a4629f116b9d5fd9 ./tests/r2/run.sh
+27a38cb1b4f9bf2adc8183cb4ebb9ff7917b7821 ./Handheld_F103/工程/Core/Inc/Dashboard.h
+3af31022e6ff0c87fa9db4379867d3f3b127bda1 ./tests/r2/test_handset.c
+470ae9423a1effdbab3a3a1268141164fd8c691e ./tests/r2/host/OLED.h
+48dc0e359594a92376536723cd7eba7e72f21c1c ./Handheld_F103/工程/Core/Inc/Menu.h
+4b1c3af2ac75907cea007ec8eff5357508fee68d ./Handheld_F103/工程/Core/Src/Rocker.c
+6ddb261ea21ecc41f3d3c00381c8a9b8d1d9b2eb ./Handheld_F103/工程/Core/Inc/Rocker.h
+88238ce3f332ad6bc886b5a00d64e9490c3ccff7 ./Handheld_F103/工程/Config/Inc/car_telemetry.h
+b1925911131fa66f7a3f0cd20167e4c58cad28bf ./Handheld_F103/工程/Core/Inc/Key.h
+b4f94d0f987e36e0f6305b60910383d6f404606f ./tests/r2/host/main.h
+b8e226e52f6b5bfc77a2d76cfb9673d97802264a ./tests/r2/host/adc.h
+c2c4b87a13f3a5ffde6288fe73c17c8d1356f9d3 ./tests/r2/host/NRF24L01.h
+c4acdabb8f6d64b3068e31b6401a5f320ebf9ef2 ./Handheld_F103/工程/Core/Src/Menu.c
+No physical ADC, real radio, OLED drawing, vehicle PWM, target ARM or Keil was exercised.
