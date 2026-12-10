@@ -369,6 +369,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
             cfg.remote_limit=(uint16_t)v; output_locked(now,0);
         }
         epoch=s.epoch; leave(p); result=apply_config(&candidate,epoch); p=enter();
+        if(s.epoch!=epoch || s.stop_reasons) result=V17_LOCKED_RESULT;
         if(result!=V17_OK && s.mode!=V17_LOCKED) V17_StopFromISR(V17_STOP_CONFIG);
         break;
     case V17_ENTER_MAINT:
@@ -476,7 +477,8 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
            !stopped() || s.cal_passed!=3U || !structure_ok(&s.candidate)) break;
         candidate=s.candidate; epoch=s.epoch;
         leave(p); result=apply_config(&candidate,epoch); p=enter();
-        if(result==V17_OK && context==s.context) step(V17_CAL_SAVE);
+        if(s.epoch!=epoch || context!=s.context || s.stop_reasons) result=V17_LOCKED_RESULT;
+        else if(result==V17_OK) step(V17_CAL_SAVE);
         break;
     case V17_SAVE:
         if(!confirm(v) || !stopped() ||
