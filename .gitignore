@@ -1,0 +1,4 @@
+*.uvguix.*
+*.uvgui.*
+Thumbs.db
+.DS_Store
