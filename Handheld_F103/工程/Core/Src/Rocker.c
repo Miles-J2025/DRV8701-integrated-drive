@@ -3,12 +3,18 @@
 
 static uint16_t samples[2];
 static volatile uint8_t ready;
+static volatile uint32_t completed_at;
 static uint8_t calibrated;
 static uint32_t last_cal;
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *adc)
 {
-    if (adc == &hadc1) ready = 1;
+    if (adc == &hadc1) { completed_at=HAL_GetTick(); ready=1; }
+}
+
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *adc)
+{
+    if (adc == &hadc1) ready=0;
 }
 
 static void StartScan(void)
@@ -50,7 +56,7 @@ uint8_t Rocker_ReadPacket(uint8_t *packet)
         if (HAL_GetTick()-last_cal>=250U) Rocker_Init();
         return 0;
     }
-    if (ready && samples[0]<=4095U && samples[1]<=4095U) {
+    if (ready && HAL_GetTick()-completed_at<=75U && samples[0]<=4095U && samples[1]<=4095U) {
         packet[0] = AxisCode(samples[0], 1851); /* PA3, steering */
         packet[1] = AxisCode(samples[1], 1951); /* PA5, throttle */
         valid=1;

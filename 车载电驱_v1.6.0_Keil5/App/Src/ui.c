@@ -262,7 +262,7 @@ static void cal(const PanelState_t *p,const V17ControlStatus *s)
         sprintf(b,"T4 %ld",(long)raw[1]); text(0,40,b); foot="EC: FINISH"; break;
     case V17_CAL_SAVE: text(0,16,"CONFIG APPLIED"); text(0,32,p->choice?"> SAVE FLASH":"> SAVE LATER"); foot="K1/K2 SEL  EC OK"; break;
     case V17_CAL_CHECK: text(0,8,"CHECK MOTOR/POWER"); text(0,16,"CHECK WIRING"); text(0,40,p->choice?"> RETRY":"> EXIT"); foot="K1/K2 SEL  EC OK"; break;
-    case V17_CAL_DONE: text(0,16,"CAL COMPLETE"); text(0,32,"CENTER TO DRIVE"); foot="EC: EXIT"; break;
+    case V17_CAL_DONE: text(0,16,"CAL COMPLETE"); text(0,32,"EC EXIT TO RC"); foot="EC: EXIT"; break;
     case V17_CAL_ABORT: text(0,16,"CAL CANCELLED"); text(0,32,s->stop_reasons?"CHECK FAULT":"NO NEW CONFIG"); foot="EC: EXIT"; break;
     default: text(0,16,"WAIT"); break;
     }

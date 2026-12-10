@@ -245,7 +245,7 @@ static void overrun(void)
     assert(state().mode==V17_STANDBY && !state().stop_reasons);
     tick(100,1,1); zero();
 }
-static void calibration(void)
+static void calibration_case(uint8_t later)
 {
     uint32_t old;
     init(0); assert(request(V17_ARM,1)==V17_REJECTED);
@@ -283,10 +283,23 @@ static void calibration(void)
     assert(config.active.wheel[0].motor_id==1 && config.active.wheel[0].drive_polarity==-1);
     assert(config.active.wheel[0].encoder_id==1 && config.active.wheel[0].cpr==1300);
     assert(config.active.encoder_verified==3 && config.active.wheel_verified==3);
-    stop_on_save=1;
-    assert(request(V17_SAVE,1)==V17_LOCKED_RESULT);
-    assert(state().mode==V17_LOCKED); zero();
+    if(later) {
+        assert(request(V17_CAL_CANCEL,1)==V17_OK);
+        assert(state().mode==V17_MAINT && state().cal_step==V17_CAL_DONE && !state().stop_reasons);
+        assert(config.dirty && config.active.wheel[0].cpr==1300); zero();
+        VehicleControl_SetRemoteCommand(0,0); VehicleControl_SetRemoteCommand(1000,0);
+        tick(50,1,0); zero();
+        assert(request(V17_LEAVE_MAINT,1)==V17_OK);
+        VehicleControl_SetRemoteCommand(1000,0); tick(50,1,0); zero();
+        VehicleControl_SetRemoteCommand(0,0); zero();
+        assert(state().mode==V17_REMOTE);
+    } else {
+        stop_on_save=1;
+        assert(request(V17_SAVE,1)==V17_LOCKED_RESULT);
+        assert(state().mode==V17_LOCKED); zero();
+    }
 #else
+    (void)later;
     assert(request(V17_CAL_TEST,1)==V17_REJECTED);
     assert(state().cal_step==V17_CAL_L_READY);
     tick(600,1,1); zero();
@@ -294,6 +307,8 @@ static void calibration(void)
     assert(state().mode==V17_MAINT && state().cal_step==V17_CAL_ABORT && !state().stop_reasons);
 #endif
 }
+static void calibration(void) { calibration_case(0); }
+static void save_later(void) { calibration_case(1); }
 static void cli_send(const char *s)
 {
     for(;*s;s++) { *uart_byte=(uint8_t)*s; Communication_UartRxComplete(); }
@@ -341,7 +356,7 @@ int main(int argc,char **argv)
         {"boot",boot},{"boot_key",boot_key},{"arm_reject",arm_reject},{"link",link},
         {"key_overflow",key_overflow},{"fault_between",fault_between},{"limits",limits},
         {"mix",mix_test},{"reverse",reverse_test},{"overrun",overrun},{"calibration",calibration},
-        {"cli",cli},{"radio",radio},{"wrap",wrap}
+        {"cli",cli},{"radio",radio},{"wrap",wrap},{"save_later",save_later}
     };
     assert(argc==2);
     for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++) if(!strcmp(argv[1],cases[i].name)) {
