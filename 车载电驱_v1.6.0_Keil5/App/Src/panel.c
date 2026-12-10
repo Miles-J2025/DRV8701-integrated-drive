@@ -78,6 +78,7 @@ static void focus_next(const V17ControlStatus *s)
                     p.page == PANEL_PWM ? 2 : p.page == PANEL_LINK ? 4 : 1;
     (void)s;
     p.focus = wrap(p.focus, 1, count);
+    p.result = V17_OK;
     p.editing = 0;
     if (p.page == PANEL_CAR && p.focus == 1) {
         V17_GetConfig(&cfg); p.draft_limit = cfg.active.remote_limit;
@@ -90,6 +91,7 @@ static void adjust(int step)
     int value = (int)p.draft_limit + step * 10;
     p.draft_limit = (uint16_t)(value < 0 ? 0 : value > 500 ? 500 : value);
     p.editing = 1;
+    p.result = V17_OK;
     invalidate();
 }
 static void cal_handle(const InputEvent_t *e, const V17ControlStatus *s, uint8_t confirmed)
@@ -132,7 +134,7 @@ static void browse(const InputEvent_t *e,const V17ControlStatus *s,uint8_t confi
 {
     if (e->type == INPUT_CLICK && (e->key == BSP_INPUT_KEY1 || e->key == BSP_INPUT_KEY2)) {
         p.page = (PanelPage_t)wrap((uint8_t)p.page,e->key == BSP_INPUT_KEY1 ? -1 : 1,PANEL_PAGE_COUNT);
-        clear_edit(); invalidate(); return;
+        clear_edit(); p.result = V17_OK; invalidate(); return;
     }
     if (e->type == INPUT_HOLD && e->key == BSP_INPUT_KEY3) {
         clear_edit(); p.dialog = PANEL_SETTINGS_CONFIRM; invalidate(); return;

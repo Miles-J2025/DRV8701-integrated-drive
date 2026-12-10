@@ -107,17 +107,17 @@ static void car(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigS
         pwm(b,s->applied_lr[i]); Oled_DrawLarge((uint8_t)x,17,b); wheel_bar(x,s->applied_lr[i]);
     }
     Oled_Line(63,10,63,40);
-    if (p->focus==2) text(0,40,s->mode==V17_REMOTE||s->mode==V17_ARM_WAIT?"> RC OFF  EC: OK":"> RC ARM  EC: OK");
+    if (p->result != V17_OK) text(0,40,result(p->result));
+    else if (p->focus==2) text(0,40,s->mode==V17_REMOTE||s->mode==V17_ARM_WAIT?"> RC OFF  EC: OK":"> RC ARM  EC: OK");
     else {
         sprintf(b,"%sLIM %u%%%s",p->focus==1?">":"",(unsigned)(p->focus==1?p->draft_limit:cfg->active.remote_limit)/10U,p->editing?"*":"");
         text(0,40,b); right(128,40,cfg->dirty?"DIRTY":"");
     }
-    line(48);
+    line(47);
     text(0,48,"V"); text(43,48,"A"); text(86,48,"W");
     power(b,pw->mv[2],7,valid,0); text(0,56,b);
     power(b,pw->ma[2],7,valid,u); text(43,56,b);
     power(b,pw->mw[2],7,valid,u); text(86,56,b);
-    if (p->result != V17_OK) { /* replace focus line, not measurements */ Oled_InvertRow(5,0); text(0,40,result(p->result)); }
 }
 static void motor(const PanelState_t *p,const V17ControlStatus *s,const V17ConfigStatus *cfg,const V17EncoderStatus *e,uint32_t now)
 {
