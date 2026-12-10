@@ -1,0 +1,15 @@
+flowchart LR
+ F103["板载 F103<br/>EN1 PH1 EN2 PH2"] --> MUX["74LVC157 四路选择"]
+ EXT["外部控制器<br/>EN1 PH1 EN2 PH2"] --> MUX
+ SEL["SW13 物理 SEL<br/>低: PIN / 高: BRD"] --> MUX
+ MUX --> BUF["74HC125 缓冲"]
+ BUF --> D1["DRV8701E #1"]
+ BUF --> D2["DRV8701E #2"]
+ D1 --> H1["4只 N-MOS H桥"] --> M1["电机1"]
+ D2 --> H2["4只 N-MOS H桥"] --> M2["电机2"]
+ SW6["SW6 公共 NSLEEP"] --> D1
+ SW6 --> D2
+ M1 -.AB编码器.-> F103
+ M2 -.AB编码器.-> F103
+ D1 -.nFAULT.-> F103
+ D2 -.nFAULT.-> F103

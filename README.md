@@ -1,4 +1,20 @@
-# DRV8701 集成电驱总控
+# DRV8701 高集成度双路直流电机驱动与无线测控系统
+
+## 当前交付入口（v1.9.1-dev）
+
+**第一次使用：先体验遥控，再理解系统。** [整机交付资料总览](docs/delivery-v1.9.1/00_README.md) 是本次用户报告实物测试结束后的统一入口。
+
+| 目的 | 文档 |
+| --- | --- |
+| 我想马上体验 | [五分钟新手手册](docs/delivery-v1.9.1/01_BEGINNER.md) |
+| 我想知道菜单和参数 | [功能字典](docs/delivery-v1.9.1/02_FUNCTIONS.md) |
+| 我想看原理图、PCB、引脚和器件 | [硬件设计](docs/delivery-v1.9.1/03_HARDWARE.md) |
+| 我想做答辩或理解程序 | [软件设计与流程框图](docs/delivery-v1.9.1/04_SOFTWARE.md)、[PPT 图库](docs/delivery-v1.9.1/05_PPT.md) |
+| 我想复现最终测试版本 | [版本及验证证据](docs/delivery-v1.9.1/06_EVIDENCE.md) |
+
+当前操作固件： [赵中义仓库 v1.9.1-dev，固定提交](https://github.com/zhaozhongyu094-afk/DRV8701/tree/c82570b2f10ff2e379c358ecafdb87e9adbb79da)。**此私有仓库根目录原有工程仍为旧基线，不能直接当作 v1.9.1 编译。** 本次仅整理文档，未改动原有工程。
+
+## 原有私有仓库说明（历史基线）
 
 项目包含基于 STM32F103 的双路电驱控制板和手持遥控器。
 

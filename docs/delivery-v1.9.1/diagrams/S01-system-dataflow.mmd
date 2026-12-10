@@ -1,0 +1,31 @@
+flowchart LR
+ subgraph H["手持端 STM32F103"]
+  ADC["两轴摇杆 ADC + DMA"] --> N["归一化 / 轴映射 / 死区 / 响应"]
+  N --> TX["DRIVE 或 PAUSE"]
+  K["双键 / 设置 / 标定"] --> N
+  K --> Q["限幅 / 保存 / 明确 STOP"]
+  RX["遥测解析 / 独立时效"] --> OLEDH["手持 OLED"]
+  HP["本机双页 Flash"] --> N
+ end
+ TX --> RF["NRF24L01 V3 上行"]
+ Q --> RF
+ subgraph C["车端 STM32F103"]
+  IN["接收 / 校验 / 去重 / 时效"] --> VC["等待中位 / 差速控制"]
+  VC --> MC["限幅 / 斜坡 / 换向"]
+  MC --> PWM["TIM2 PWM + GPIO PH"]
+  ENC["TIM3/TIM4 AB 计数"] --> SPEED["RPM 计算"]
+  INA["INA3221 I2C2"] --> PWR["V / I / P 快照"]
+  SPEED --> SNAP["独立车况快照"]
+  PWR --> SNAP
+  MC --> SNAP
+  SNAP --> OLEDC["车端 OLED"]
+  SNAP --> RSP["STATE / WHEELS / POWER"]
+  UI["EC11 / 本地菜单 / 标定"] --> CP["配置 RAM / 双页 Flash"]
+  CP --> VC
+  FLT["nFAULT / K4 / 控制超时"] --> VC
+ end
+ RF --> IN
+ PWM --> DRIVE["DRV8701E / MOS H桥 / 左右轮"]
+ DRIVE -.编码器反馈.-> ENC
+ RSP --> RETURN["NRF24L01 下行"]
+ RETURN --> RX
