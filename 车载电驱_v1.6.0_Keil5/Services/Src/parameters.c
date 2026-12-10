@@ -122,7 +122,7 @@ static uint8_t FlashCapacityOK(void)
     /* F103 medium density factory size register, in KiB. Both linker
        scripts reserve the last two pages of the first 64 KiB. */
     uint16_t kb=*(const volatile uint16_t *)(uintptr_t)0x1FFFF7E0UL;
-    return kb>=64U && kb!=0xFFFFU;
+    return kb==64U || kb==128U;
 }
 
 static void ReadWords(uint32_t page, uint16_t *w)
@@ -291,12 +291,11 @@ V17Result V17_EncoderCandidate(const int32_t start[2],const int32_t end[2],
     return V17_OK;
 }
 
-void V17_DataTick10ms(uint32_t now_ms)
+static void UpdateEncoder(uint32_t now_ms)
 {
     int32_t raw[2];
     unsigned i;
     uint32_t elapsed=now_ms-s_last_tick;
-    PowerMonitor_Service10ms();
     V17_EncoderRawCounts(raw);
     if (!s_window_started || elapsed>RPM_MAX_GAP_MS) {
         ResetEstimate();
@@ -329,6 +328,12 @@ void V17_DataTick10ms(uint32_t now_ms)
         }
         s_window_ms=now_ms; s_encoder.sample_ms=now_ms;
     }
+}
+
+void V17_DataTick10ms(uint32_t now_ms)
+{
+    UpdateEncoder(now_ms);
+    PowerMonitor_Service10ms();
 }
 
 void V17_GetEncoder(V17EncoderStatus *out)

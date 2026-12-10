@@ -40,12 +40,12 @@ void BspEncoder_Service1ms(void)
 
 int32_t BspEncoder_GetCount(MotorId_t id)
 {
-    return (id < MOTOR_COUNT) ? Signed32(s_count[id]) : 0;
+    return ((unsigned)id < MOTOR_COUNT) ? Signed32(s_count[id]) : 0;
 }
 
 void BspEncoder_Read(MotorId_t id, EncoderSample_t *sample)
 {
-    if (id < MOTOR_COUNT && sample) {
+    if ((unsigned)id < MOTOR_COUNT && sample) {
         uint32_t irq = __get_PRIMASK();
         uint32_t count, now;
         __disable_irq();
@@ -70,7 +70,7 @@ int32_t BspEncoder_TakeDelta(MotorId_t id)
 void BspEncoder_Reset(MotorId_t id)
 {
     uint32_t irq;
-    if (id >= MOTOR_COUNT) return;
+    if ((unsigned)id >= MOTOR_COUNT) return;
     irq = __get_PRIMASK();
     __disable_irq();
     s_previous[id] = Encoder_Counter(id);

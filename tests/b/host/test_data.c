@@ -96,6 +96,9 @@ static void test_config(void){
     Parameters_Init();assert(config().active.remote_limit==500);
     *(uint16_t *)(uintptr_t)SIZE_REG=32;Parameters_Init();assert(!config().storage_valid);
     assert(V17_DataSave()==V17_IO_ERROR);
+    *(uint16_t *)(uintptr_t)SIZE_REG=256;Parameters_Init();assert(!config().storage_valid);
+    assert(V17_DataSave()==V17_IO_ERROR);
+    assert(Parameters_Save()==HAL_ERROR && Parameters_SaveWheelMask(0)==HAL_ERROR);
     puts("S14/S24 configuration validation, generation, unsaved reboot, capacity guard: PASS");
 }
 static void test_flash(void){
@@ -123,10 +126,12 @@ static void test_flash(void){
         assert(config().storage_valid);
         assert(config().active.remote_limit==((i==14&&j==1)?200:100));
     }
-    memcpy((void *)(uintptr_t)A,saved,2048);
-    ((uint16_t *)(uintptr_t)A)[12]^=1U;
-    Parameters_Init();assert(config().active.remote_limit==300 && config().storage_valid);
-    puts("S24: 60 cut/failure injections, legacy migration, sequence rollover, CRC fallback: PASS");
+    for(i=0;i<14;++i)for(j=0;j<16;++j){
+        memcpy((void *)(uintptr_t)A,saved,2048);
+        ((uint16_t *)(uintptr_t)A)[i]^=(uint16_t)(1U<<j);
+        Parameters_Init();assert(config().active.remote_limit==300 && config().storage_valid);
+    }
+    puts("S24: 60 cut/failure injections, 224 single-bit corruptions, legacy migration and sequence rollover: PASS");
 }
 static void step(int a,int b,unsigned ms){
     htim3.counter=(uint16_t)(htim3.counter+a);
@@ -136,7 +141,7 @@ static void step(int a,int b,unsigned ms){
 static void test_encoder(void){
     V17Config p;V17Wheel w={0,0,1,1,0};
     int32_t start[2]={INT32_MAX-2,0},end[2]={INT32_MIN+2,0};
-    int32_t raw[2];unsigned i;
+    int32_t raw[2];unsigned i;EncoderSample_t delta;
     fresh();assert(V17_EncoderCandidate(start,end,1,255,&w)==V17_OK && w.cpr==5 && w.encoder_sign==1);
     end[1]=1;assert(V17_EncoderCandidate(start,end,1,255,&w)==V17_INVALID);
     end[1]=0;assert(V17_EncoderCandidate(start,end,1,0,&w)==V17_INVALID);
@@ -157,20 +162,33 @@ static void test_encoder(void){
     V17_EncoderRawCounts(raw);assert(raw[0]==260&&raw[1]==-260);
     V17_EncoderRawCounts(raw);assert(raw[0]==260&&raw[1]==-260);
     irq=1;V17_EncoderRawCounts(raw);assert(irq==1);irq=0;
+    BspEncoder_Read(MOTOR_1,&delta);assert(delta.delta==260);
+    assert(BspEncoder_GetCount((MotorId_t)-1)==0);
     for(i=0;i<10;++i)step(-26,26,10);
     assert(encoder().rpm[0]==-120 && encoder().rpm[1]==-120);
-    for(i=0;i<10;++i)step(0,0,10);assert(encoder().rpm_valid==3 && encoder().rpm[0]==0);
+    for(i=0;i<10;++i)step(0,0,10);
+    assert(encoder().rpm_valid==3 && encoder().rpm[0]==0);
     tick+=201;assert(!encoder().rpm_valid);
     p.wheel[0].cpr=0;p.encoder_verified=2;assert(V17_DataApply(&p)==V17_OK);
     tick=UINT32_MAX-49;V17_DataTick10ms(tick);
     for(i=0;i<10;++i)step(26,-26,10);
     assert(encoder().rpm_valid==2 && encoder().rpm[1]==120);
-    puts("S22/S23/S25 cross-map, candidate bounds, signed RPM, warmup, stale, timer/tick wrap: PASS");
+    for(i=0;i<5;++i){step(13,-13,5);step(39,-39,15);}
+    assert(encoder().rpm_valid==2 && encoder().rpm[1]==120);
+    step(26,-26,51);assert(!encoder().rpm_valid);
+    fresh();p=config().active;p.wheel[0].cpr=p.wheel[1].cpr=1300;p.encoder_verified=3;
+    assert(V17_DataApply(&p)==V17_OK);
+    for(i=0;i<65538;++i){htim3.counter=(uint16_t)(htim3.counter+32767U);BspEncoder_Service1ms();}
+    V17_EncoderRawCounts(raw);assert(raw[0]==INT32_MAX-1);
+    V17_DataTick10ms(tick);
+    for(i=0;i<10;++i)step(26,0,10);
+    assert(encoder().rpm_valid==3 && encoder().rpm[0]==120 && encoder().count[0]<0);
+    puts("S22/S23/S25 cross-map, candidate bounds, signed RPM, warmup, stale, irregular intervals, 16/32-bit counter and tick wrap: PASS");
 }
 static void sweep(void){
     unsigned i;
     PowerMonitor_Task100ms();
-    for(i=0;i<4;++i){int before=reads;tick+=10;PowerMonitor_Service10ms();assert(reads-before<=2);}
+    for(i=0;i<4;++i){int before=reads;tick+=10;V17_DataTick10ms(tick);assert(reads-before<=2);}
 }
 static void test_power(void){
     V17PowerStatus s;
