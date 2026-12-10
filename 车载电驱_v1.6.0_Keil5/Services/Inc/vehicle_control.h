@@ -2,6 +2,7 @@
 #define VEHICLE_CONTROL_H
 
 #include <stdint.h>
+#include "vehicle_v17_contract.h"
 
 typedef enum
 {
@@ -24,6 +25,8 @@ typedef struct
 
 void VehicleControl_Init(void);
 void VehicleControl_Task10ms(void);
+void VehicleControl_SafetyTick1ms(void);
+void VehicleControl_InvalidFrame(void);
 void VehicleControl_EnterLocal(void);
 void VehicleControl_SetDirectionSetup(uint8_t active);
 uint8_t VehicleControl_InDirectionSetup(void);

@@ -42,8 +42,8 @@ void App_Init(void)
     BspEncoder_Init();
     BspInput_Init();
     Parameters_Init();
-    FaultManager_Init();
     MotorControl_Init();
+    FaultManager_Init();
     VehicleControl_Init();
     MotorControl_SetFaultMask(FaultManager_InhibitMask());
     PowerMonitor_Init();
@@ -56,6 +56,7 @@ void App_Init(void)
     s_control_tick = s_power_tick = s_ui_tick = s_last_fault_tick;
     s_sound_armed = 0U;
     s_initialized = 1U;
+    HAL_NVIC_SetPriority(SysTick_IRQn,0U,0U);
 }
 
 void App_Run(void)
@@ -67,11 +68,10 @@ void App_Run(void)
         s_control_tick = now;
         FaultManager_Task10ms();
         MotorControl_SetFaultMask(FaultManager_InhibitMask());
+        VehicleControl_Task10ms();
         App_FaultFeedback();
         Communication_Task10ms();
         Panel_Task();
-        VehicleControl_Task10ms();
-        MotorControl_Task10ms();
     }
 
     if (now - s_power_tick >= APP_POWER_MONITOR_PERIOD_MS)
@@ -94,15 +94,13 @@ void App_1msTick(void)
         return;
     }
     BspInput_Service1ms();
+    VehicleControl_SafetyTick1ms();
     BspEncoder_Service1ms();
 }
 
 void App_FaultInputChanged(uint16_t gpio_pin)
 {
-    if (s_initialized == 0U)
-    {
-        return;
-    }
+    /* Fault edges must zero outputs even during blocking app initialization. */
     FaultManager_OnInterrupt(gpio_pin);
 }
 

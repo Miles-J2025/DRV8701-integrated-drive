@@ -67,4 +67,11 @@
 #define APP_CONTROL_PERIOD_MS            10U
 #define APP_FAULT_STARTUP_FILTER_MS       250U
 
+/* Unverified timing targets; production calibration motion remains disabled. */
+#ifndef APP_V17_ENABLE_CAL_PULSE
+#define APP_V17_ENABLE_CAL_PULSE 0U
+#endif
+#define APP_V17_CAL_DUTY 100U
+#define APP_V17_CAL_PULSE_MS 500U
+#define APP_V17_CONTROL_DEADLINE_MS 40U
 #endif

@@ -3,6 +3,7 @@
 #include "bsp_motor.h"
 #include "app_config.h"
 #include "board.h"
+#include "vehicle_v17_contract.h"
 
 static volatile uint8_t s_pending;
 static uint8_t s_active;
@@ -12,8 +13,7 @@ static uint8_t s_startup;
 
 static void Fault_StopMask(uint8_t mask)
 {
-    if ((mask & BSP_FAULT_MOTOR1) != 0U) BspMotor_Stop(MOTOR_1);
-    if ((mask & BSP_FAULT_MOTOR2) != 0U) BspMotor_Stop(MOTOR_2);
+    if (mask) V17_StopFromISR(V17_STOP_DRIVER);
 }
 
 void FaultManager_Init(void)
@@ -34,6 +34,7 @@ void FaultManager_Task10ms(void)
     s_active = BspFault_ReadActive();
     falling = s_pending;
     s_pending = 0U;
+    s_latched |= (uint8_t)(s_active | falling);
     __set_PRIMASK(irq);
     if (s_startup && HAL_GetTick() - s_startup_tick < APP_FAULT_STARTUP_FILTER_MS) {
         Fault_StopMask(s_active);
@@ -51,8 +52,8 @@ void FaultManager_OnInterrupt(uint16_t gpio_pin)
     else if (gpio_pin == NFAULT2_Pin) mask = BSP_FAULT_MOTOR2;
     else return;
     /* Falling-edge EXTI keeps the source even for a pulse shorter than a scan. */
-    s_pending |= mask;
-    Fault_StopMask(mask);
+    { uint32_t p=__get_PRIMASK(); __disable_irq();
+      s_pending |= mask; Fault_StopMask(mask); __set_PRIMASK(p); }
 }
 
 uint8_t FaultManager_GetActive(void) { return s_active; }
