@@ -11,11 +11,11 @@
 
 static V17ControlStatus s;
 static V17Config cfg;
-static uint32_t last_rx, last_drive, last_tick, arm_at, neutral_at, neutral_last, pulse_at;
+static uint32_t last_rx, last_drive, last_tick, pulse_at;
 static uint32_t stop_at[2];
 static int8_t stop_dir[2];
 static int16_t physical[2], throttle, steering;
-static uint8_t rx_seen, drive_seen, neutral_n, ready, pulse_wheel;
+static uint8_t rx_seen, drive_seen, last_centered, ready, pulse_wheel, link_lost;
 static int32_t enc_start[2];
 static uint32_t enc_context, cal_at, max_gap, overrun_count;
 static uint8_t pulse_attempts[2];
@@ -72,7 +72,7 @@ static void revoke_locked(V17Mode mode, uint32_t now)
     s.permit=V17_NONE;
     ++s.epoch;
     s.mode=mode;
-    neutral_n=0;
+    last_centered=0;
     drive_seen=0;
     throttle=steering=0;
     zero_locked(now);
@@ -97,9 +97,9 @@ void V17_StopFromISR(uint32_t reasons)
 }
 static uint8_t is_centered(uint32_t now)
 {
-    return neutral_n>=5U && now-neutral_at>=200U && now-neutral_last<=75U;
+    return last_centered && rx_seen && now-last_rx<APP_VEHICLE_REMOTE_TIMEOUT_MS;
 }
-static uint8_t radio_recent(uint32_t now) { return rx_seen && now-last_rx<500U; }
+static uint8_t radio_recent(uint32_t now) { return rx_seen && now-last_rx<APP_VEHICLE_REMOTE_TIMEOUT_MS; }
 static uint8_t stopped(void) { return physical[0]==0 && physical[1]==0; }
 static uint8_t safe_inputs(void)
 {
@@ -111,10 +111,18 @@ static uint32_t safety_reason(uint32_t now)
     uint32_t reason=0;
     if(BspInput_GetHeld() & BSP_INPUT_KEY4) reason|=V17_STOP_KEY;
     if(BspFault_ReadActive() || FaultManager_InhibitMask()) reason|=V17_STOP_DRIVER;
-    if(s.permit!=V17_NONE && now-last_tick>=APP_V17_CONTROL_DEADLINE_MS) reason|=V17_STOP_OVERRUN;
-    if(s.permit==V17_REMOTE_DRIVE && (!drive_seen || now-last_drive>=500U)) reason|=V17_STOP_LINK;
+    if(s.permit==V17_CAL_PULSE && now-last_tick>=APP_V17_CONTROL_DEADLINE_MS) reason|=V17_STOP_OVERRUN;
+    if(s.permit==V17_REMOTE_DRIVE && (!drive_seen || now-last_drive>=APP_VEHICLE_REMOTE_TIMEOUT_MS)) reason|=V17_STOP_LINK;
     if(s.mode==V17_CAL && now-cal_at>=APP_V17_CAL_SESSION_MS) reason|=V17_STOP_CAL_ABORT;
     return reason;
+}
+/* Ordinary loss of valid control is recoverable: zero locally, wait for
+ * a new real neutral packet. Never convert a telemetry gap to an E-stop. */
+static void stop_for_reason(uint32_t reason,uint32_t now)
+{
+    if(reason & V17_STOP_LINK) link_lost=1;
+    if(reason & ~V17_STOP_LINK) V17_StopFromISR(reason & ~V17_STOP_LINK);
+    else if(reason & V17_STOP_LINK) revoke_locked(V17_STANDBY,now);
 }
 void VehicleControl_InputOverflowFromISR(void)
 {
@@ -134,7 +142,7 @@ void VehicleControl_SafetyTick1ms(void)
     uint32_t p=enter(), now=HAL_GetTick(), reason;
     if(!ready) { leave(p); return; }
     reason=safety_reason(now);
-    if(reason) V17_StopFromISR(reason);
+    if(reason) stop_for_reason(reason,now);
     else if(s.permit==V17_CAL_PULSE && now-pulse_at>=APP_V17_CAL_PULSE_MS) {
         s.permit=V17_NONE;
         ++s.epoch;
@@ -161,11 +169,11 @@ static void output_locked(uint32_t now, uint8_t ramp)
     unsigned i;
     const V17Config *v;
     uint32_t reason=safety_reason(now);
-    if(reason) { V17_StopFromISR(reason); return; }
+    if(reason) { stop_for_reason(reason,HAL_GetTick()); return; }
     if(s.stop_reasons || s.permit==V17_NONE) { zero_locked(now); return; }
     if(s.permit==V17_REMOTE_DRIVE && s.mode==V17_REMOTE) {
         v=&cfg; limit=cfg.remote_limit;
-        if(!structure_ok(v) || v->wheel_verified!=3U || !limit) {
+        if(!structure_ok(v) || !limit) {
             V17_StopFromISR(V17_STOP_CONFIG); return;
         }
         mix();
@@ -194,14 +202,14 @@ static void output_locked(uint32_t now, uint8_t ramp)
     }
     /* If a fault is pending but EXTI has not run, the raw input still inhibits. */
     reason=safety_reason(HAL_GetTick());
-    if(reason) { V17_StopFromISR(reason); return; }
+    if(reason) { stop_for_reason(reason,HAL_GetTick()); return; }
     for(i=0;i<2;i++) {
         if(physical[i] && !next[i]) { stop_dir[i]=physical[i]>0?1:-1; stop_at[i]=now; }
         if(next[i]) BspMotor_SetOutput((MotorId_t)i,next[i]);
         else BspMotor_Stop((MotorId_t)i);
         physical[i]=next[i];
         reason=safety_reason(HAL_GetTick());
-        if(reason) { V17_StopFromISR(reason); return; }
+        if(reason) { stop_for_reason(reason,HAL_GetTick()); return; }
     }
     for(i=0;i<2;i++) s.applied_lr[i]=(int16_t)(physical[v->wheel[i].motor_id]*v->wheel[i].drive_polarity);
 }
@@ -212,7 +220,7 @@ void VehicleControl_Init(void)
     V17_GetConfig(&data);
     p=enter();
     { uint32_t prior=s.stop_reasons; memset(&s,0,sizeof(s)); s.stop_reasons=prior; } memset(physical,0,sizeof(physical)); memset(stop_dir,0,sizeof(stop_dir));
-    cfg=data.active; rx_seen=drive_seen=neutral_n=0; throttle=steering=0;
+    cfg=data.active; rx_seen=drive_seen=last_centered=link_lost=0; throttle=steering=0;
     s.mode=V17_BOOT; s.context=1; s.epoch=1; s.cal_step=V17_CAL_IDLE;
     max_gap=overrun_count=0;
     last_tick=HAL_GetTick(); zero_locked(last_tick);
@@ -233,7 +241,7 @@ void VehicleControl_Task10ms(void)
     V17_GetConfig(&data);
     p=enter();
     /* No catch-up ramp after a stalled foreground task. */
-    if(s.permit!=V17_NONE && HAL_GetTick()-last_tick>=APP_V17_CONTROL_DEADLINE_MS)
+    if(s.permit==V17_CAL_PULSE && HAL_GetTick()-last_tick>=APP_V17_CONTROL_DEADLINE_MS)
         V17_StopFromISR(V17_STOP_OVERRUN);
     now=HAL_GetTick();
     if(now-last_tick>max_gap) max_gap=now-last_tick;
@@ -243,14 +251,13 @@ void VehicleControl_Task10ms(void)
         if(s.permit!=V17_NONE) V17_StopFromISR(V17_STOP_CONFIG);
         cfg=data.active;
     }
-    if(s.mode==V17_ARM_WAIT && now-arm_at>=3000U) revoke_locked(V17_STANDBY,now);
     output_locked(now,1);
     leave(p);
 }
 void VehicleControl_InvalidFrame(void)
 {
     uint32_t p=enter();
-    neutral_n=0;
+    last_centered=0;
     leave(p);
 }
 uint8_t VehicleControl_SetRemoteCommand(int16_t t,int16_t a)
@@ -263,18 +270,15 @@ uint8_t VehicleControl_SetRemoteCommand(int16_t t,int16_t a)
     if(mag(a)<APP_VEHICLE_JOYSTICK_DEADBAND) a=0;
     centered=t==0 && a==0;
     last_rx=now; rx_seen=1;
-    if(!centered) neutral_n=0;
-    else {
-        if(!neutral_n || now-neutral_last>75U) { neutral_at=now; neutral_n=1; }
-        else if(neutral_n<255U) ++neutral_n;
-        neutral_last=now;
-    }
-    if(s.mode==V17_ARM_WAIT) {
-        if(now-arm_at>=3000U) revoke_locked(V17_STANDBY,now);
-        else if(is_centered(now) && !s.stop_reasons && safe_inputs()) {
-            s.mode=V17_REMOTE; s.permit=V17_REMOTE_DRIVE;
-            last_drive=now; drive_seen=1; throttle=steering=0; context_next();
-        }
+    last_centered=centered;
+    /* v1.6 behavior: a valid neutral command enables ordinary remote control.
+     * Default or saved structurally valid mappings work without calibration.
+     * No telemetry, ARM transaction or remote boot/session identifier is used. */
+    if(s.mode==V17_STANDBY && centered && !s.stop_reasons && safe_inputs() &&
+       structure_ok(&cfg) && cfg.remote_limit) {
+        s.mode=V17_REMOTE; s.permit=V17_REMOTE_DRIVE;
+        ++s.epoch; last_drive=now; drive_seen=1; link_lost=0;
+        throttle=steering=0; context_next();
     } else if(s.mode==V17_REMOTE && s.permit==V17_REMOTE_DRIVE && !s.stop_reasons) {
         last_drive=now; drive_seen=1; throttle=t; steering=a; mix();
     }
@@ -350,12 +354,8 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
     if(!safe_inputs()) { result=V17_FAULT_ACTIVE; goto done; }
     switch(a) {
     case V17_ARM:
-        if(s.mode!=V17_STANDBY || !confirm(v)) break;
-        if(!structure_ok(&cfg)||cfg.wheel_verified!=3U) { result=V17_NOT_CALIBRATED; break; }
-        if(!cfg.remote_limit) { result=V17_INVALID; break; }
-        if(!Communication_IsRadioReady()) { result=V17_NO_LINK; break; }
-        revoke_locked(V17_ARM_WAIT,now); arm_at=now;
-        result=V17_OK; break;
+        /* Reserved ABI value; ordinary driving is not an authorization request. */
+        result=V17_REJECTED; break;
     case V17_LIMIT:
         if(v<0 || v>500) { result=V17_INVALID; break; }
         if(s.mode!=V17_STANDBY && s.mode!=V17_REMOTE && s.mode!=V17_MAINT) break;
@@ -375,7 +375,7 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
     case V17_ENTER_MAINT:
     case V17_CAL_BEGIN:
         if(!confirm(v) || (s.mode!=V17_STANDBY && s.mode!=V17_REMOTE &&
-            s.mode!=V17_ARM_WAIT && s.mode!=V17_MAINT)) break;
+            s.mode!=V17_MAINT)) break;
         if(radio_recent(now)&&!is_centered(now)) { result=V17_NOT_CENTERED; break; }
         revoke_locked(a==V17_CAL_BEGIN?V17_CAL:V17_MAINT,now);
         if(a==V17_CAL_BEGIN) {
@@ -488,10 +488,16 @@ V17Result V17_Request(V17Action a,int32_t v,uint32_t context)
         leave(p); result=V17_DataSave(); p=enter();
         if(s.epoch!=epoch || s.stop_reasons) result=V17_LOCKED_RESULT;
         else if(s.mode==V17_CAL && result==V17_OK) {
-            s.cal_step=V17_CAL_DONE; V17_StopFromISR(V17_STOP_CAL_EXIT);
+            s.cal_step=V17_CAL_DONE; revoke_locked(V17_MAINT,HAL_GetTick());
         } break;
     case V17_CAL_CANCEL:
-        if(s.mode==V17_CAL) { s.cal_step=V17_CAL_ABORT; V17_StopFromISR(V17_STOP_CAL_EXIT); result=V17_OK; }
+        if(s.mode==V17_CAL) {
+            /* SAVE LATER retains applied RAM parameters; no fault or false abort. */
+            s.cal_step=s.cal_step==V17_CAL_SAVE?V17_CAL_DONE:V17_CAL_ABORT;
+            s.candidate=cfg;
+            revoke_locked(V17_MAINT,now);
+            result=V17_OK;
+        }
         break;
     case V17_CAL_RETRY:
         if(s.mode==V17_CAL && s.cal_step==V17_CAL_CHECK && confirm(v)) {
@@ -529,7 +535,7 @@ void V17_GetControl(V17ControlStatus *out)
     out->active_faults=BspFault_ReadActive(); out->latched_faults=FaultManager_GetLatched();
     leave(p);
 }
-/* Legacy read/stop compatibility only: no old API can grant motion. */
+/* Legacy read/stop compatibility: explicit STOP zeros output and waits for neutral. */
 void VehicleControl_EnterLocal(void) { VehicleControl_Stop(); }
 void VehicleControl_SetDirectionSetup(uint8_t active) { (void)active; VehicleControl_Stop(); }
 uint8_t VehicleControl_InDirectionSetup(void) { return s.mode==V17_CAL; }
@@ -549,7 +555,7 @@ void VehicleControl_GetStatus(VehicleStatus_t *out)
     out->left_output=t.applied_lr[0]; out->right_output=t.applied_lr[1];
     out->speed_limit=cfg.remote_limit;
     out->link_age_ms=t.rx_age_ms>UINT16_MAX?UINT16_MAX:(uint16_t)t.rx_age_ms;
-    out->link_lost=(t.stop_reasons&V17_STOP_LINK)!=0; out->estop_latched=t.stop_reasons!=0;
+    out->link_lost=link_lost; out->estop_latched=t.stop_reasons!=0;
     leave(p);
 }
 uint8_t VehicleControl_IsRemoteLinkOk(void) { return s.mode==V17_REMOTE && !s.stop_reasons; }

@@ -133,8 +133,7 @@ static void center_frames(unsigned n)
 }
 static void arm(void)
 {
-    assert(request(V17_ARM,1)==V17_OK);
-    center_frames(9);
+    center_frames(1);
     assert(state().mode==V17_REMOTE && state().permit==V17_REMOTE_DRIVE);
     zero();
 }
@@ -142,10 +141,6 @@ static void drive(void)
 {
     arm(); VehicleControl_SetRemoteCommand(1000,0); tick(320,1,1);
     assert(pwm[0]==300 && pwm[1]==300);
-}
-static void press(uint16_t pin,unsigned duration)
-{
-    host_gpio.IDR&=~pin; tick(duration,1,0); host_gpio.IDR|=pin; tick(35,1,0);
 }
 static void boot(void)
 {
@@ -162,25 +157,22 @@ static void boot_key(void)
 }
 static void arm_reject(void)
 {
-    init(1); assert(request(V17_ARM,1)==V17_OK);
-    center_frames(5); VehicleControl_InvalidFrame();
-    center_frames(5); assert(state().mode==V17_ARM_WAIT);
-    tick(80,1,0); center_frames(4); assert(state().mode==V17_ARM_WAIT);
-    VehicleControl_SetRemoteCommand(200,0); center_frames(8);
-    assert(state().mode==V17_ARM_WAIT); zero();
+    init(0); assert(request(V17_ARM,1)==V17_REJECTED);
+    VehicleControl_InvalidFrame();
+    VehicleControl_SetRemoteCommand(200,0); tick(50,1,0);
+    assert(state().mode==V17_STANDBY); zero();
     center_frames(1); assert(state().mode==V17_REMOTE); zero();
+    VehicleControl_SetRemoteCommand(1000,0); tick(320,1,1);
+    assert(pwm[0]==300 && pwm[1]==300);
 }
 static void link(void)
 {
     init(1); drive(); tick(500,1,0);
-    assert(state().mode==V17_LOCKED && (state().stop_reasons&V17_STOP_LINK)); zero();
+    assert(state().mode==V17_STANDBY && !state().stop_reasons); zero();
     tick(100,1,1); zero();
-    assert(request(V17_UNLOCK,1)!=V17_OK);
-    press(EC11_KEY_Pin,40);
-    host_gpio.IDR&=~EC11_KEY_Pin; tick(840,1,0);
-    assert(request(V17_UNLOCK,1)==V17_OK); zero();
-    assert(state().mode==V17_STANDBY);
-    host_gpio.IDR|=EC11_KEY_Pin; tick(35,1,1); zero();
+    center_frames(1); zero();
+    VehicleControl_SetRemoteCommand(1000,0); tick(320,1,1);
+    assert(state().mode==V17_REMOTE && pwm[0]==300 && pwm[1]==300);
 }
 static void key_overflow(void)
 {
@@ -216,7 +208,7 @@ static void limits(void)
     assert(request(V17_LIMIT,501)==V17_INVALID);
     assert(request(V17_LIMIT,-1)==V17_INVALID);
     assert(request(V17_LIMIT,0)==V17_OK); zero(); assert(state().mode==V17_STANDBY);
-    assert(request(V17_ARM,1)==V17_INVALID);
+    assert(request(V17_ARM,1)==V17_REJECTED);
     tick(60,1,1); zero();
     center_frames(9);
     assert(request(V17_LIMIT,500)==V17_OK); zero();
@@ -247,14 +239,16 @@ static void reverse_test(void)
 }
 static void overrun(void)
 {
-    init(1); drive(); tick(APP_V17_CONTROL_DEADLINE_MS+10,0,0); zero();
-    assert(state().mode==V17_LOCKED && (state().stop_reasons&V17_STOP_OVERRUN));
+    init(1); drive(); tick(APP_V17_CONTROL_DEADLINE_MS+10,0,0);
+    assert(state().mode==V17_REMOTE && !state().stop_reasons);
+    tick(500,0,0); zero();
+    assert(state().mode==V17_STANDBY && !state().stop_reasons);
     tick(100,1,1); zero();
 }
 static void calibration(void)
 {
     uint32_t old;
-    init(0); assert(request(V17_ARM,1)==V17_NOT_CALIBRATED);
+    init(0); assert(request(V17_ARM,1)==V17_REJECTED);
     assert(request(V17_CAL_BEGIN,1)==V17_OK);
     old=state().context;
     assert(request(V17_CAL_CONFIRM_SAFE,1)==V17_OK);
@@ -297,7 +291,7 @@ static void calibration(void)
     assert(state().cal_step==V17_CAL_L_READY);
     tick(600,1,1); zero();
     assert(request(V17_CAL_CANCEL,1)==V17_OK);
-    assert(state().mode==V17_LOCKED && (state().stop_reasons&V17_STOP_CAL_EXIT));
+    assert(state().mode==V17_MAINT && state().cal_step==V17_CAL_ABORT && !state().stop_reasons);
 #endif
 }
 static void cli_send(const char *s)
@@ -326,20 +320,20 @@ static void packet(uint8_t t,uint8_t field)
 }
 static void radio(void)
 {
-    init(1); assert(request(V17_ARM,1)==V17_OK);
+    init(1);
     for(unsigned i=0;i<9;i++) { tick(25,1,0); packet(0,CAR_TELEM_WHEELS); }
     assert(state().mode==V17_REMOTE); zero();
     packet(5,0xFF); tick(100,1,0); packet(5,CAR_TELEM_WHEELS);
     assert(reply[0]==CAR_TELEM_WHEELS && reply[1]==17 && reply[2]>0 && reply[2]==reply[3]);
     for(unsigned i=0;i<21;i++) { tick(25,1,0); packet(6,CAR_TELEM_WHEELS); }
-    assert(state().stop_reasons&V17_STOP_LINK); zero();
+    assert(state().mode==V17_STANDBY && !state().stop_reasons); zero();
 }
 static void wrap(void)
 {
     host_tick=UINT32_MAX-200U; init(1);
     arm(); assert(state().mode==V17_REMOTE);
     VehicleControl_SetRemoteCommand(1000,0); tick(550,1,0);
-    assert(state().stop_reasons&V17_STOP_LINK); zero();
+    assert(state().mode==V17_STANDBY && !state().stop_reasons); zero();
 }
 int main(int argc,char **argv)
 {

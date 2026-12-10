@@ -104,7 +104,7 @@ void Dashboard_Draw(uint8_t page, int8_t throttle, int8_t steer,
     uint8_t wheels_valid=Fresh(car,CAR_TELEM_WHEELS,now);
     uint8_t map_valid=Fresh(car,CAR_TELEM_MAPPING,now);
     uint8_t map=(uint8_t)car->word[CAR_TELEM_MAPPING-CAR_TELEM_VOLTAGE];
-    const char *head= fault_valid && strcmp(fault,"NO FLT") ? fault :
+    const char *head= car->adc_invalid?"ADC WAIT":fault_valid && strcmp(fault,"NO FLT") ? fault :
         acknowledged ? "ACK OK" : "NO ACK";
     OLED_Clear();
     PowerValue(volts,car,CAR_TELEM_VOLTAGE,now);
@@ -117,18 +117,26 @@ void Dashboard_Draw(uint8_t page, int8_t throttle, int8_t steer,
             if(map&CAR_MAP_STEERING_INVERT) s=-s;
         }
         Header("DRIVE 1/3",head);
-        OLED_ShowImage(0,16,50,32,throttle_tiles[clamp(t,-5,5)+5]);
-        OLED_ShowImage(58,16,68,32,steer_tiles[clamp(s,-5,5)+5]);
+        if(car->adc_invalid) { Text(20,28,"ADC UNAVAILABLE"); }
+        else {
+            OLED_ShowImage(0,16,50,32,throttle_tiles[clamp(t,-5,5)+5]);
+            OLED_ShowImage(58,16,68,32,steer_tiles[clamp(s,-5,5)+5]);
+        }
         OLED_DrawLine(0,54,127,54);
-        Text(0,56,"LIM --"); Right(128,56,map_valid?"MAP OK":"MAP --");
+        if(Fresh(car,CAR_TELEM_LIMIT,now) && car->word[CAR_TELEM_LIMIT-CAR_TELEM_VOLTAGE]<=500U)
+            sprintf(text,"LIM %u%%",(unsigned)car->word[CAR_TELEM_LIMIT-CAR_TELEM_VOLTAGE]/10U);
+        else strcpy(text,"LIM --");
+        Text(0,56,text); Right(128,56,map_valid?"MAP OK":"MAP --");
     } else if(page==1) {
         Header("CAR 2/3",head);
         Wheel(1,"LEFT",(int8_t)wheels,wheels_valid);
         Wheel(66,"RIGHT",(int8_t)(wheels>>8),wheels_valid);
         OLED_DrawLine(63,12,63,44); OLED_DrawLine(0,46,127,46);
-        /* V/A are old asynchronous telemetry. Power and calibration are absent. */
         Text(0,48,volts); Right(128,48,amps);
-        Text(0,56,"W --"); Right(128,56,"RPM --");
+        if(Fresh(car,CAR_TELEM_POWER,now) && car->word[CAR_TELEM_POWER-CAR_TELEM_VOLTAGE]!=0x8000U)
+            Fixed2(text,(int32_t)(int16_t)car->word[CAR_TELEM_POWER-CAR_TELEM_VOLTAGE]*100,'W');
+        else strcpy(text,"--W");
+        Text(0,56,text); Right(128,56,"EST");
     } else {
         Header("LINK 3/3",head);
         if(car->ack_count) sprintf(text,"%u%% %u TX",(unsigned)car->ack_success*100U/car->ack_count,(unsigned)car->ack_count);
@@ -136,7 +144,13 @@ void Dashboard_Draw(uint8_t page, int8_t throttle, int8_t steer,
         Pair(12,"ACK RATE",text);
         Age(text,car,CAR_TELEM_WHEELS,now); Pair(22,"PWM AGE",text);
         Age(text,car,CAR_TELEM_FAULT,now); Pair(32,"FLT AGE",text);
-        Pair(42,"ARM","--");
-        Pair(54,"LOCK",fault_valid && (car->word[CAR_TELEM_FAULT-CAR_TELEM_VOLTAGE]&0x100U)?"ESTOP":"--");
+        if(Fresh(car,CAR_TELEM_RPM_L,now) && car->word[CAR_TELEM_RPM_L-CAR_TELEM_VOLTAGE]!=0x8000U)
+            sprintf(text,"%d",(int)(int16_t)car->word[CAR_TELEM_RPM_L-CAR_TELEM_VOLTAGE]);
+        else strcpy(text,"--");
+        Pair(42,"RPM L",text);
+        if(Fresh(car,CAR_TELEM_RPM_R,now) && car->word[CAR_TELEM_RPM_R-CAR_TELEM_VOLTAGE]!=0x8000U)
+            sprintf(text,"%d",(int)(int16_t)car->word[CAR_TELEM_RPM_R-CAR_TELEM_VOLTAGE]);
+        else strcpy(text,"--");
+        Pair(54,"RPM R",text);
     }
 }

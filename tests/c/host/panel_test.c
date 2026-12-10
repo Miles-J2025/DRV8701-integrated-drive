@@ -68,7 +68,7 @@ int main(void) {
     click(BSP_INPUT_KEY3);turn(-100);assert(Panel_State()->draft_limit==0);click(BSP_INPUT_KEY2);assert(!Panel_State()->editing&&calls==1);
     click(BSP_INPUT_KEY1);click(BSP_INPUT_KEY3);turn(1);++cfg.generation;click(BSP_INPUT_EC_KEY);assert(calls==1&&Panel_State()->result==V17_STALE);
     puts("PASS S05: draft-only changes, clamp 0..500, cancel, page change, stale config generation");
-    start(V17_STANDBY);click(BSP_INPUT_KEY3);click(BSP_INPUT_KEY3);assert(Panel_State()->focus==2);
+    start(V17_STANDBY);click(BSP_INPUT_KEY3);click(BSP_INPUT_KEY3);assert(Panel_State()->focus==0);
     held=BSP_INPUT_EC_KEY;send(INPUT_DOWN,held,0);ctrl.mode=V17_LOCKED;ctrl.stop_reasons=V17_STOP_KEY;++ctrl.context;
     held=0;send(INPUT_CLICK,BSP_INPUT_EC_KEY,0);display();assert(!calls&&Panel_State()->focus==0);
     click(BSP_INPUT_KEY1);assert(Panel_State()->page==PANEL_LINK);
@@ -82,9 +82,9 @@ int main(void) {
     start(V17_STANDBY);click(BSP_INPUT_KEY3);click(BSP_INPUT_KEY3);
     Panel_DisplayResult(Panel_State()->generation,Panel_State()->context,0);
     held=BSP_INPUT_EC_KEY;send(INPUT_DOWN,held,0);held=0;send(INPUT_CLICK,BSP_INPUT_EC_KEY,0);assert(!calls);
-    display();click(BSP_INPUT_EC_KEY);expect(V17_ARM,1,1);
-    state(V17_REMOTE,V17_CAL_IDLE,0);click(BSP_INPUT_KEY3);click(BSP_INPUT_KEY3);click(BSP_INPUT_EC_KEY);expect(V17_DISARM,1,2);
-    puts("PASS: ARM and DISARM request only after a displayed fresh EC press; failed display blocks ARM");
+    display();click(BSP_INPUT_EC_KEY);assert(!calls);
+    state(V17_REMOTE,V17_CAL_IDLE,0);click(BSP_INPUT_KEY3);click(BSP_INPUT_KEY3);click(BSP_INPUT_EC_KEY);assert(!calls);
+    puts("PASS: ordinary car page never emits ARM or DISARM");
     start(V17_STANDBY);hold(BSP_INPUT_KEY3);assert(Panel_State()->dialog==PANEL_SETTINGS_CONFIRM&&!calls);
     click(BSP_INPUT_EC_KEY);expect(V17_ENTER_MAINT,1,1);assert(Panel_State()->dialog==PANEL_MENU);
     click(BSP_INPUT_EC_KEY);assert(Panel_State()->dialog==PANEL_CONTROL);turn(-1);click(BSP_INPUT_EC_KEY);expect(V17_LIMIT,290,2);

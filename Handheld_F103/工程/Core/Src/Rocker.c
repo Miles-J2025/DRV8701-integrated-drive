@@ -4,6 +4,7 @@
 static uint16_t samples[2];
 static volatile uint8_t ready;
 static uint8_t calibrated;
+static uint32_t last_cal;
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *adc)
 {
@@ -18,6 +19,7 @@ static void StartScan(void)
 
 void Rocker_Init(void)
 {
+    last_cal=HAL_GetTick();
     calibrated = (HAL_ADCEx_Calibration_Start(&hadc1) == HAL_OK);
     if (calibrated) StartScan();
 }
@@ -40,15 +42,21 @@ static uint8_t AxisCode(uint16_t adc, uint16_t first_neutral)
     return 0x15;
 }
 
-void Rocker_ReadPacket(uint8_t *packet)
+uint8_t Rocker_ReadPacket(uint8_t *packet)
 {
-    packet[0] = packet[1] = 0;
-    if (!calibrated) return;
-    if (ready) {
+    uint8_t valid=0;
+    packet[0] = packet[1] = 0xff; /* illegal on wire; display must show ADC WAIT */
+    if (!calibrated) {
+        if (HAL_GetTick()-last_cal>=250U) Rocker_Init();
+        return 0;
+    }
+    if (ready && samples[0]<=4095U && samples[1]<=4095U) {
         packet[0] = AxisCode(samples[0], 1851); /* PA3, steering */
         packet[1] = AxisCode(samples[1], 1951); /* PA5, throttle */
+        valid=1;
     } else {
         (void)HAL_ADC_Stop_DMA(&hadc1);
     }
     StartScan();
+    return valid;
 }
