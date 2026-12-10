@@ -7,6 +7,7 @@ typedef struct {
     uint32_t received[CAR_TELEM_FIELDS];
     uint16_t word[CAR_TELEM_FIELDS];
     uint8_t seen;
+    uint8_t ack_count, ack_success; /* last <=100 transmitted packets */
 } CarReadings;
 
 void Dashboard_Draw(uint8_t page, int8_t throttle, int8_t steer,

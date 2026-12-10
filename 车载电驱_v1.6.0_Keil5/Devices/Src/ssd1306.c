@@ -6,7 +6,7 @@ static I2C_HandleTypeDef *s_hi2c;
 static uint8_t s_ready;
 static uint8_t s_buffer[OLED_WIDTH * OLED_HEIGHT / 8U];
 
-static const char s_font_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:-+./% ";
+static const char s_font_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:-+./%*> ";
 static const uint8_t s_font[][5] =
 {
     {0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},
@@ -29,13 +29,16 @@ static const uint8_t s_font[][5] =
     {0x07,0x08,0x70,0x08,0x07},{0x61,0x51,0x49,0x45,0x43},
     {0x00,0x36,0x36,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},
     {0x08,0x08,0x3E,0x08,0x08},{0,96,96,0,0},{32,16,8,4,2},
-    {99,19,8,100,99},{0x00,0x00,0x00,0x00,0x00}
+    {99,19,8,100,99},{0x14,0x08,0x3E,0x08,0x14},{0x00,0x41,0x22,0x14,0x08},{0x00,0x00,0x00,0x00,0x00}
 };
 
-static HAL_StatusTypeDef Oled_Command(uint8_t command)
+/* I2C1 is dedicated to OLED at 400 kHz. No 100 ms retries in foreground.
+ * HAL's internal BUSY wait is avoided when BUSY is already observed.
+ * A owns independent safety timing; measure real worst-case bus faults. */
+static HAL_StatusTypeDef Oled_Send(uint8_t *packet, uint16_t length)
 {
-    uint8_t packet[2] = {0x00U, command};
-    return HAL_I2C_Master_Transmit(s_hi2c, OLED_I2C_ADDRESS, packet, 2U, 100U);
+    if (__HAL_I2C_GET_FLAG(s_hi2c, I2C_FLAG_BUSY)) return HAL_BUSY;
+    return HAL_I2C_Master_Transmit(s_hi2c, OLED_I2C_ADDRESS, packet, length, 5U);
 }
 
 static const uint8_t *Oled_Glyph(char c)
@@ -53,31 +56,18 @@ static const uint8_t *Oled_Glyph(char c)
 
 HAL_StatusTypeDef Oled_Init(I2C_HandleTypeDef *hi2c)
 {
-    static const uint8_t init_commands[] =
-    {
-        0xAE, 0x20, 0x00, 0xB0, 0xC8, 0x00, 0x10, 0x40,
+    uint8_t init_commands[] = {
+        0x00, 0xAE, 0x20, 0x02, 0xB0, 0xC8, 0x00, 0x10, 0x40,
         0x81, 0x7F, 0xA1, 0xA6, 0xA8, 0x3F, 0xA4, 0xD3,
         0x00, 0xD5, 0x80, 0xD9, 0xF1, 0xDA, 0x12, 0xDB,
         0x40, 0x8D, 0x14, 0xAF
     };
-    uint32_t i;
-
     s_hi2c = hi2c;
     s_ready = 0U;
-    if (HAL_I2C_IsDeviceReady(s_hi2c, OLED_I2C_ADDRESS, 2U, 100U) != HAL_OK)
-    {
-        return HAL_ERROR;
-    }
-    for (i = 0U; i < sizeof(init_commands); ++i)
-    {
-        if (Oled_Command(init_commands[i]) != HAL_OK)
-        {
-            return HAL_ERROR;
-        }
-    }
+    if (Oled_Send(init_commands, sizeof(init_commands)) != HAL_OK) return HAL_ERROR;
     s_ready = 1U;
     Oled_Clear();
-    return Oled_Update();
+    return HAL_OK;
 }
 
 uint8_t Oled_IsReady(void)
@@ -178,30 +168,26 @@ void Oled_DrawLarge(uint8_t x, uint8_t y, const char *text)
     }
 }
 
+const uint8_t *Oled_FrameBuffer(void) { return s_buffer; }
+
+HAL_StatusTypeDef Oled_UpdatePage(uint8_t page)
+{
+    uint8_t command[4] = {0x00U, (uint8_t)(0xB0U + page), 0x00U, 0x10U};
+    uint8_t packet[OLED_WIDTH + 1U];
+    if (!s_ready || page >= 8U) return HAL_ERROR;
+    packet[0] = 0x40U;
+    memcpy(packet + 1, s_buffer + page * OLED_WIDTH, OLED_WIDTH);
+    if (Oled_Send(command, sizeof(command)) != HAL_OK ||
+        Oled_Send(packet, sizeof(packet)) != HAL_OK) {
+        s_ready = 0U; return HAL_ERROR;
+    }
+    return HAL_OK;
+}
+/* Compatibility only. UI exclusively uses one page per service call. */
 HAL_StatusTypeDef Oled_Update(void)
 {
-    uint8_t packet[OLED_WIDTH + 1U];
-    uint32_t page;
-
-    if (s_ready == 0U)
-    {
-        return HAL_ERROR;
-    }
-    packet[0] = 0x40U;
-    for (page = 0U; page < 8U; ++page)
-    {
-        if (Oled_Command((uint8_t)(0xB0U + page)) != HAL_OK ||
-            Oled_Command(0x00U) != HAL_OK || Oled_Command(0x10U) != HAL_OK)
-        {
-            return HAL_ERROR;
-        }
-        (void)memcpy(&packet[1], &s_buffer[page * OLED_WIDTH], OLED_WIDTH);
-        if (HAL_I2C_Master_Transmit(s_hi2c, OLED_I2C_ADDRESS, packet,
-                                    sizeof(packet), 100U) != HAL_OK)
-        {
-            s_ready = 0U;
-            return HAL_ERROR;
-        }
-    }
+    uint8_t page;
+    for (page = 0; page < 8U; ++page)
+        if (Oled_UpdatePage(page) != HAL_OK) return HAL_ERROR;
     return HAL_OK;
 }
