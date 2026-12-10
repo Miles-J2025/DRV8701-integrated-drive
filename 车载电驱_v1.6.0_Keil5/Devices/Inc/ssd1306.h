@@ -18,5 +18,7 @@ void Oled_Line(int x, int y, int end_x, int end_y);
 void Oled_InvertRow(uint8_t page, uint8_t width);
 void Oled_DrawInt(uint8_t x, uint8_t y, int32_t value);
 HAL_StatusTypeDef Oled_Update(void);
+HAL_StatusTypeDef Oled_UpdatePage(uint8_t page);
+const uint8_t *Oled_FrameBuffer(void);
 
 #endif /* DRV8701_SSD1306_H */
